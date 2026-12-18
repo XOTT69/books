@@ -1,3 +1,4 @@
+let libraryIndex={finished:[],cards:[],years:[]};
 let allBookRecords=[];
 let trashedBooks=[];
 let shelfNames=[];
@@ -6,7 +7,7 @@ let deviceShelfCatalog={},deviceShelfMembership={};
 let shelvesById=new Map();
 let libraryShelfOptions=[],libraryTagOptions=[];
 let unsubscribeOrganization;
-let organizationFilters={shelf:'',tag:'',series:'',favorite:false};
+let organizationFilters={shelf:'',tag:'',series:'',language:'',genre:'',favorite:false};
 let libraryToolsView;
 let lastTrash;
 let undoTimeout;
@@ -19,6 +20,10 @@ function replaceBookRecords(books){
     allBookRecords=books;
     myLibrary=books.filter(book=>!isBookTrashed(book));
     indexReadingHistories(myLibrary);
+    const finished=myLibrary.filter(isCompleted);
+    libraryIndex={finished,cards:finishedReadingCards(finished),
+        years:[...new Set(finished.flatMap(completionDates).map(date=>date.slice(0,4)))].sort().reverse()};
+    indexEditions();
     removeOwnedRecommendations();
     refreshOpenReadingTimeline();
     trashedBooks=books.filter(isBookTrashed).sort((a,b)=>b.deletedAt-a.deletedAt);
@@ -34,6 +39,7 @@ function resetBookTools(){
     unsubscribeOrganization?.();
     unsubscribeOrganization=null;
     allBookRecords=[];
+    libraryIndex={finished:[],cards:[],years:[]};
     trashedBooks=[];
     shelfNames=[];
     shelfCatalog={};
@@ -50,11 +56,12 @@ function resetBookTools(){
     libraryShelfOptions=[];
     libraryTagOptions=[];
     librarySeriesOptions=[];
+    editionOptions={genre:[],language:[]};
     const order=document.getElementById('librarySort');
     order.value=currentUser?readPreference('librarySort_'+currentUser.uid)||'':'';
     librarySort=order.value||'';
     order.value=librarySort;
-    organizationFilters={shelf:'',tag:'',series:'',favorite:false};
+    organizationFilters={shelf:'',tag:'',series:'',language:'',genre:'',favorite:false};
     if(document.getElementById('libraryToolsSheet').classList.contains('open'))closeAllSheets();
     libraryToolsView=null;
     hideTrashUndo();
@@ -146,6 +153,8 @@ function loadLibraryOrganization(user){
         if(currentUser!==user)return;
         const profile=snapshot.data()||{};
         applyRecommendationPreferences(profile,snapshot);
+        profileUnavailable=false;
+        document.getElementById('retrySync').hidden=true;
         if(profile.readingGoal){
             try{localStorage.setItem('readingGoal_'+user.uid,profile.readingGoal);}catch{}
             updateGoalWidget();
@@ -165,6 +174,7 @@ function loadLibraryOrganization(user){
         console.warn(error);
         shelvesReady=false;
         profileUnavailable=true;
+        document.getElementById('retrySync').hidden=false;
         saveDailyCopy();
     });
 }
@@ -214,10 +224,11 @@ function sortEntries(entries){
 function updateOrganizationFilters(){
     const options={
         series:librarySeriesOptions.map(name=>({id:labelKey(name),name})),
+        ...editionOptions,
         shelf:libraryShelfOptions,
         tag:libraryTagOptions.map(name=>({id:labelKey(name),name}))
     };
-    for(const [field,id,all] of [['series','librarySeries','Усі серії'],['shelf','libraryShelf','Усі полиці'],['tag','libraryTag','Усі теги']]){
+    for(const [field,id,all] of [['genre','libraryGenre','Усі жанри'],['language','libraryLanguage','Усі мови'],['series','librarySeries','Усі серії'],['shelf','libraryShelf','Усі полиці'],['tag','libraryTag','Усі теги']]){
         const select=document.getElementById(id);
         const labels=options[field];
         if(organizationFilters[field]&&!labels.some(label=>label.id===organizationFilters[field])){
@@ -231,6 +242,8 @@ function updateOrganizationFilters(){
 }
 function setOrganizationFilters(){
     organizationFilters={
+        genre:document.getElementById('libraryGenre').value,
+        language:document.getElementById('libraryLanguage').value,
         series:document.getElementById('librarySeries').value,
         shelf:document.getElementById('libraryShelf').value,
         tag:document.getElementById('libraryTag').value,
@@ -240,10 +253,12 @@ function setOrganizationFilters(){
     animateLibraryChange();
 }
 function hasOrganizationFilters(){
-    return Boolean(organizationFilters.series||organizationFilters.shelf||organizationFilters.tag||organizationFilters.favorite);
+    return Boolean(organizationFilters.language||organizationFilters.genre||organizationFilters.series||organizationFilters.shelf||organizationFilters.tag||organizationFilters.favorite);
 }
 function matchesOrganizationFilters(book){
-    return (!organizationFilters.series||labelKey(seriesName(book))===organizationFilters.series)&&
+    return (!organizationFilters.language||editionLanguage(book)===organizationFilters.language)&&
+        (!organizationFilters.genre||labelKey(editionGenre(book))===organizationFilters.genre)&&
+        (!organizationFilters.series||labelKey(seriesName(book))===organizationFilters.series)&&
         (!organizationFilters.favorite||book.favorite===true)&&
         (!organizationFilters.shelf||bookShelfIds(book).has(organizationFilters.shelf))&&
         (!organizationFilters.tag||labelNames(book.tags).some(name=>labelKey(name)===organizationFilters.tag));
@@ -311,7 +326,11 @@ function enableBookLongPress(container){
         }
         const {id,finished}=button.closest('[data-id]').dataset;
         if(button.matches('.book-actions-trigger'))openBookActions(id);
-        else showLibraryBook(id,finished);
+        else {
+            const from=button.querySelector('img')?.getBoundingClientRect();
+            showLibraryBook(id,finished);
+            animateBookCover(from);
+        }
     });
 }
 
@@ -424,12 +443,16 @@ function refreshLibraryTools(){
             `<button type="button" class="book-label tag-remove" data-action="remove-tag" data-value="${escapeHtml(name)}" aria-label="Прибрати тег ${escapeHtml(name)}">#${escapeHtml(name)} <span aria-hidden="true">×</span></button>`).join('');
     }else if(mode==='shelves'){
         const shelves=libraryShelfOptions;
-        const counts=new Map();
+        const counts=new Map(),previews=new Map();
         for(const book of myLibrary){
-            for(const key of bookShelfIds(book))counts.set(key,(counts.get(key)||0)+1);
+            for(const key of bookShelfIds(book)){
+                counts.set(key,(counts.get(key)||0)+1);
+                if(!previews.has(key))previews.set(key,[]);
+                if(previews.get(key).length<3)previews.get(key).push(book);
+            }
         }
         document.getElementById('libraryShelfItems').innerHTML=shelves.length?shelves.map(name=>
-            renderShelfRow(name,counts.get(name.id)||0)).join(''):
+            renderShelfRow(name,counts.get(name.id)||0,previews.get(name.id))).join(''):
             '<p class="text-muted">Поки немає полиць.</p>';
     }else{
         holder.innerHTML=trashedBooks.length?`<ul class="tool-list">${trashedBooks.map(record=>
@@ -440,11 +463,12 @@ function refreshLibraryTools(){
     }
 }
 
-function renderShelfRow(shelf,count){
+function renderShelfRow(shelf,count,books=[]){
+    const covers=books.map(book=>`<img loading="lazy" ${libraryCoverAttributes(book)} alt="">`).join('');
     const name=escapeHtml(shelf.name);
     const id=escapeHtml(shelf.id);
     return `<div class="shelf-row">
-        ${actionButton('filter-shelf',`<span>${name}</span><span class="text-muted">${count}</span>`,'',shelf.id)}
+        ${actionButton('filter-shelf',`<span class="shelf-label"><span class="shelf-covers">${covers}</span>${name}</span><span class="text-muted">${count}</span>`,'',shelf.id)}
         <div class="shelf-row-actions">
             <button type="button" class="secondary-button" data-action="rename-shelf" data-value="${id}" aria-label="Перейменувати полицю ${name}" title="Перейменувати">✎</button>
             <button type="button" class="secondary-button tool-danger" data-action="delete-shelf" data-value="${id}" aria-label="Видалити полицю ${name}" title="Видалити">×</button>

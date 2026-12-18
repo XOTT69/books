@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=35">
+    <link rel="manifest" href="manifest.json?v=36">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=35">
+    <link rel="stylesheet" href="utilities.css?v=36">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=35">
+    <link rel="stylesheet" href="library.css?v=36">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -159,13 +159,15 @@
                 <button onclick="setLibraryTab('all')" id="tab_all" class="pill inactive" aria-pressed="false">Усі</button>
             </div>
             <details class="library-organization">
-                <summary>Сортування, серії та полиці</summary>
+                <summary>Фільтри, сортування й полиці</summary>
                 <div class="library-filters">
                     <select id="librarySort" aria-label="Сортування" onchange="setLibrarySort(this.value)">
-                        <option value="">Звичний порядок</option><option value="title">За назвою</option><option value="author">За автором</option>
-                        <option value="series">За серією і номером</option><option value="rating">Найвищі оцінки</option>
+                        <option value="">Звичний порядок</option><option value="title">За назвою</option><option value="author">Групувати за авторами</option>
+                        <option value="series">Групувати за серіями</option><option value="rating">Найвищі оцінки</option>
                         <option value="added">Нещодавно додані</option><option value="completion">Останні завершення</option>
                     </select>
+                    <select id="libraryGenre" aria-label="Жанр книги" onchange="setOrganizationFilters()"><option value="">Усі жанри</option></select>
+                    <select id="libraryLanguage" aria-label="Мова видання" onchange="setOrganizationFilters()"><option value="">Усі мови</option></select>
                     <select id="librarySeries" aria-label="Серія" onchange="setOrganizationFilters()"><option value="">Усі серії</option></select>
                     <select id="libraryShelf" aria-label="Фільтр за полицею" onchange="setOrganizationFilters()"><option value="">Усі полиці</option></select>
                     <select id="libraryTag" aria-label="Фільтр за тегом" onchange="setOrganizationFilters()"><option value="">Усі теги</option></select>
@@ -198,6 +200,7 @@
             </div>
             <div class="recommendation-tabs" id="recTabs" role="group" aria-label="Жанри рекомендацій"></div>
             <p id="portalGenreSummary" class="portal-genre-summary" hidden>Історії, у яких героїня потрапляє в інший світ або час.</p>
+            <div id="similarContext" hidden></div>
             <div id="recommendationsList"></div>
             <div id="recommendationMore" class="recommendation-status" role="status"></div>
         </div>
@@ -245,7 +248,7 @@
             <div class="space-y-2 mb-8">
                 <section class="card p-4 preferences34">
                     <h3>Вигляд бібліотеки</h3>
-                    <label>Акцент<select id="pref-accent" onchange="setAppearance(true)"><option value="rose">Пелюстка</option><option value="lilac">Бузок</option><option value="sage">Шавлія</option><option value="sky">Небо</option></select></label>
+                    <label>Акцент<select id="pref-accent" onchange="setAppearance(true)"><option value="rose">Ніжно-рожевий</option><option value="lilac">Бузок</option><option value="sage">Шавлія</option><option value="sky">Небо</option></select></label>
                     <label>Картки<select id="pref-density" onchange="setAppearance(true)"><option value="normal">Звичайні</option><option value="small">Компактні</option><option value="large">Великі</option></select></label>
                 </section>
                 <button onclick="toggleAppTheme()" class="w-full p-4 card flex justify-between items-center"><span class="font-bold text-sm">Тема оформлення</span><span class="text-xl">🌓</span></button>
@@ -253,6 +256,7 @@
                 <section class="card p-4 text-sm">
                     <h3 class="font-bold">Стан бібліотеки</h3>
                     <p id="libraryCounts"></p>
+                    <div id="retrySync" hidden><p class="text-muted text-sm" role="status">Полиці не синхронізовано. Хмарна копія очікує на доступ до профілю.</p><button class="secondary-button" onclick="retryLibrarySync()">Повторити синхронізацію полиць</button></div>
                     <p id="librarySync" class="text-muted text-sm" role="status"></p>
                     <div id="integrityState" role="status"></div>
                     <div id="dailyCopies"></div>
@@ -320,6 +324,7 @@
                 <input type="text" id="searchInput" inputmode="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Назва, автор або ISBN" placeholder="Назва, автор або ISBN…" class="search-box">
                 <button type="button" id="clearBookSearch" aria-label="Очистити пошук" hidden>✕</button>
             </div>
+            <select id="catalogLanguage" aria-label="Мова пошуку" onchange="runBookSearch()"><option value="">Усі мови</option><option value="uk">Українською</option><option value="ru">Російською</option></select>
             <div id="searchModes" role="group" aria-label="Де шукати">
                 <button data-mode="all" aria-pressed="true">Усе</button>
                 <button data-mode="title" aria-pressed="false">Назва</button>
@@ -351,6 +356,16 @@
             <div class="series-editor">
                 <input id="editSeries" type="text" list="knownSeries" maxlength="150" aria-label="Назва серії" placeholder="Серія">
                 <input id="editVolume" type="number" min="0" step="any" inputmode="decimal" aria-label="Номер у серії" placeholder="№ тому">
+            </div>
+            <div class="edition-editor">
+                <input id="editGenre" list="knownGenres" aria-label="Жанр" placeholder="Жанр" maxlength="150">
+                <datalist id="knownGenres"></datalist>
+                <select id="editLanguage" aria-label="Мова видання">
+                    <option value="">Мову не вказано</option>
+                    <option value="uk">Українська</option><option value="ru">Російська</option>
+                    <option value="en">Англійська</option><option value="pl">Польська</option>
+                    <option value="de">Німецька</option><option value="fr">Французька</option>
+                </select>
             </div>
             <datalist id="knownSeries"></datalist>
             <input type="number" id="editPages" min="1" step="1" placeholder="Сторінок" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-sm">
@@ -398,13 +413,13 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=35"></script>
-    <script defer src="reading-tools.js?v=35"></script>
-    <script defer src="library-storage.js?v=35"></script>
-    <script defer src="library-insights.js?v=35"></script>
-    <script defer src="library-extras.js?v=35"></script>
-    <script defer src="library-protection.js?v=35"></script>
-    <script defer src="catalog.js?v=35"></script>
-    <script defer src="app.js?v=35"></script>
+    <script defer src="book-tools.js?v=36"></script>
+    <script defer src="reading-tools.js?v=36"></script>
+    <script defer src="library-storage.js?v=36"></script>
+    <script defer src="library-insights.js?v=36"></script>
+    <script defer src="library-extras.js?v=36"></script>
+    <script defer src="library-protection.js?v=36"></script>
+    <script defer src="catalog.js?v=36"></script>
+    <script defer src="app.js?v=36"></script>
 </body>
 </html>

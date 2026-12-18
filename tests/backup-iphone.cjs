@@ -8,7 +8,7 @@ const server=http.createServer((req,res)=>{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
     const file=path.resolve(root,name);
     if(!file.startsWith(root+path.sep)||!fs.existsSync(file))return res.writeHead(404).end();
-    res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.png':'image/png'})[path.extname(file)]||'text/plain');
+    res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'})[path.extname(file)]||'text/plain');
     fs.createReadStream(file).pipe(res);
 });
 async function verifyProductionLogin(browser){
@@ -154,6 +154,7 @@ async function verify(browser,device,url){
         }
         await require('./protection.cjs')(page);
         await require('./features.cjs')(page);
+        await require('./rose.cjs')(page);
         await require('./organization.cjs')(page);
         await require('./insights.cjs')(page);
         await require('./catalog.cjs')(page);

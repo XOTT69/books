@@ -18,7 +18,7 @@ module.exports=async function verifyLayout(page){
                 const node=document.querySelector(root);
                 if(!node){issues.push(name+' missing');return;}
                 if(node.scrollWidth>node.clientWidth+2)issues.push(name+' root '+node.scrollWidth+'/'+node.clientWidth);
-                for(const el of node.querySelectorAll('.sheet-scroll,.book-card,.tool-list,.tool-form,.library-filters,.library-tabs,.detail-cover,.history-dates,.bulk-editor,.catalog-head,.preferences34,.year-stats,.year-stats-heading,.calendar-months,.import-plan,.nav-bar-inner')){
+                for(const el of node.querySelectorAll('.sheet-scroll,.book-card,.tool-list,.tool-form,.library-filters,.library-tabs,.detail-cover,.history-dates,.bulk-editor,.catalog-head,.preferences34,.year-stats,.year-stats-heading,.calendar-months,.import-plan,.nav-bar-inner,.edition-editor,.shelf-row,.milestones,.activity-month,.series-guide')){
                     if(el.clientWidth&&el.scrollWidth>el.clientWidth+2)issues.push(name+' '+el.className+' '+el.scrollWidth+'/'+el.clientWidth);
                 }
             }
@@ -60,6 +60,8 @@ module.exports=async function verifyLayout(page){
                 document.querySelector('#notebook').open=true;
                 document.querySelector('.cloud-panel').open=true;
                 renderNotebook();
+                document.querySelector('#yearReview details').open=true;
+                document.querySelector('#yearReview details').ontoggle();
                 check('profile');
                 return [...new Set(issues)];
             }finally{

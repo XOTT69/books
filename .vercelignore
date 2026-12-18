@@ -2,3 +2,4 @@ tests/
 .github/
 firestore-backups.rules.fragment
 AUDIT-v33.md
+AUDIT-v35.md

@@ -1,6 +1,6 @@
 // Compare only confirmed snapshots. Never write recovery data into the live
 // collection without a preview and a separate user action.
-const trackedFields=['title','author','image','customCover','seriesName','seriesNumber','status','rating','dateStarted','dateFinished','rereads','activeReread','review','highlights','shelves','shelfIds','tags','favorite','deletedAt'];
+const trackedFields=['title','author','image','customCover','seriesName','seriesNumber','genre','language','status','rating','dateStarted','dateFinished','rereads','activeReread','review','highlights','shelves','shelfIds','tags','favorite','deletedAt'];
 let protectionQueue=Promise.resolve();
 const revisionKey=(uid,id)=>'history34:'+encodeURIComponent(uid)+':'+encodeURIComponent(id);
 const missingKey=uid=>'missing34:'+uid;

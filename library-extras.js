@@ -31,7 +31,8 @@ function seriesPanel(book,holder){
         holder.append(button);
         return;
     }
-    const group=myLibrary.filter(item=>labelKey(seriesName(item))===labelKey(seriesName(book)));
+    const seriesKey=labelKey(seriesName(book));
+    const group=myLibrary.filter(item=>labelKey(seriesName(item))===seriesKey);
     const works=new Map();
     for(const item of group){
         const key=bookWorkKey(item)||item.id;
@@ -43,6 +44,19 @@ function seriesPanel(book,holder){
     const list=document.createElement('details');
     const summary=document.createElement('summary');
     summary.textContent=seriesName(book)+(volumeNumber(book)===null?'':' · № '+volumeNumber(book));
+    const gaps=seriesGaps(group);
+    if(gaps.length){
+        const missing=document.createElement('button');
+        missing.className='series-gaps';
+        missing.textContent='Пошук у серії · бракує № '+gaps.slice(0,8).join(', ')+(gaps.length>8?' та ще '+(gaps.length-8):'');
+        missing.onclick=()=>{
+            closeAllSheets();
+            openBookSearch();
+            searchInput.value=seriesName(book);
+            runBookSearch();
+        };
+        holder.append(missing);
+    }
     if(sorted.length<2){
         const caption=document.createElement('p');
         caption.className='series-caption';
@@ -228,4 +242,96 @@ function authorReleases(language){
     return preferredAuthors().slice(0,12).flatMap(({author})=>codes.map(language=>({
         source:'google',query:'inauthor:"'+author.replaceAll('"','')+'"',author,language
     })));
+}
+
+let editionOptions={genre:[],language:[]};
+const editionLabels={uk:'Українська',ru:'Російська',en:'Англійська',pl:'Польська',de:'Німецька',fr:'Французька',unknown:'Мову не вказано'};
+function editionLanguage(book){
+    const code=String(book.language||'').trim().toLowerCase().split(/[-_]/)[0];
+    if(['ua','ukr','українська'].includes(code))return 'uk';
+    if(['rus','російська'].includes(code))return 'ru';
+    return /^[a-z]{2,3}$/.test(code)?code:'unknown';
+}
+function editionGenre(book){
+    return typeof book.genre==='string'&&book.genre.trim()||'Жанр не вказано';
+}
+function indexEditions(){
+    editionOptions={
+        genre:uniqueLabels(myLibrary.map(editionGenre)).map(name=>({name,id:labelKey(name)})),
+        language:[...new Set(myLibrary.map(editionLanguage))].sort().map(id=>({id,name:editionLabels[id]||id.toUpperCase()}))
+    };
+}
+function groupSortedBooks(entries){
+    if(!['author','series'].includes(librarySort))return [{entries}];
+    const groups=new Map();
+    for(const item of entries){
+        const name=librarySort==='series'?(seriesName(item.book)||'Без серії'):
+            (String(item.book.author||'').trim()||'Невідомий автор');
+        const key=labelKey(name);
+        if(!groups.has(key))groups.set(key,{year:name,entries:[]});
+        groups.get(key).entries.push(item);
+    }
+    return [...groups.values()];
+}
+function seriesGaps(books){
+    const numbers=new Set(books.map(volumeNumber).filter(n=>Number.isInteger(n)&&n>0&&n<=999));
+    const missing=[];
+    const last=Math.max(0,...numbers);
+    for(let i=1;i<last;i++)if(!numbers.has(i))missing.push(i);
+    return missing;
+}
+function animateBookCover(from){
+    if(!from?.width||reducedMotion.matches)return;
+    const target=document.querySelector('#detailsContent .detail-cover img');
+    if(!target?.animate)return;
+    // Use a temporary image outside the moving sheet, without changing its layout.
+    const sheet=document.getElementById('detailsSheet');
+    const final=target.getBoundingClientRect();
+    if(!final.width||!final.height)return;
+    const copy=target.cloneNode(false);
+    copy.removeAttribute('loading');
+    copy.setAttribute('aria-hidden','true');
+    copy.className='cover-flight';
+    Object.assign(copy.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'});
+    document.body.append(copy);
+    const offset=sheet.getBoundingClientRect().bottom-document.documentElement.clientHeight;
+    const dx=final.left-from.left,dy=final.top-from.top-offset;
+    copy.animate([{opacity:1},{opacity:0,transform:'translate('+dx+'px,'+dy+'px) scale('+(final.width/from.width)+')'}],
+        {duration:300,easing:'cubic-bezier(.2,.75,.25,1)'}).finished.then(()=>copy.remove(),()=>copy.remove());
+}
+
+let similarId='';
+function exploreSimilar(book){
+    similarId=book.id;
+    closeAllSheets();
+    if(currentTab!=='discover'){
+        recommendationFeed?.controller.abort();
+        recommendationFeed=null;
+        switchTab('discover');
+    }else loadRealRecommendations('similar');
+}
+function similarQueries(book,language){
+    const codes=language?[language]:['uk','ru'];
+    const author=String(book.author||'').replaceAll('"','').trim();
+    const genre=String(book.genre||'').replaceAll('"','').trim();
+    const queries=[];
+    if(author&&author!=='Невідомий')for(const code of codes){
+        queries.push({source:'google',language:code,query:'inauthor:"'+author+'"',relatedAuthor:author});
+        queries.push({source:'openlibrary',language:code,query:'author:"'+author+'"',relatedAuthor:author});
+    }
+    if(genre){
+        if(Object.hasOwn(recommendationGenres,genre))queries.push(...recommendationQueries(genre,language));
+        else for(const code of codes){
+            for(const source of ['google','openlibrary'])queries.push({source,language:code,query:'subject:"'+genre+'"'});
+        }
+    }
+    return queries;
+}
+function similarRank(seed,book){
+    const terms=plotTerms(seed.description);
+    const common=[...plotTerms(book.description)].filter(word=>terms.has(word)).length;
+    const author=authorIdentity(seed.author)===authorIdentity(book.author)&&seed.author!=='Невідомий';
+    const genre=seed.genre&&book.genre&&catalogWords(seed.genre)===catalogWords(book.genre);
+    return {score:(author?5:0)+(genre?4:0)+Math.min(6,common),
+        reason:common>=3?'Схожий опис':author?'Той самий автор':genre?'Той самий жанр':'За тематикою каталогу'};
 }
