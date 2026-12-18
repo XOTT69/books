@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=32">
+    <link rel="manifest" href="manifest.json?v=33">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=32">
+    <link rel="stylesheet" href="utilities.css?v=33">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=32">
+    <link rel="stylesheet" href="library.css?v=33">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -295,14 +295,25 @@
     <div id="searchSheet" class="bottom-sheet fixed bottom-0 left-0 right-0 z-50 bg-white rounded-t-[28px] shadow-2xl flex flex-col max-w-lg mx-auto" role="dialog" aria-modal="true" aria-label="Додати книгу" inert>
         <div class="drag-handle w-full flex justify-center pt-4 pb-3 touch-none"><div class="w-10 h-1 bg-slate-200 rounded-full"></div></div>
         <div class="sheet-header"><h2>Додати книгу</h2><button type="button" class="secondary-button" onclick="closeAllSheets()" aria-label="Закрити пошук">✕</button></div>
-        <div class="px-5 pb-4 shrink-0"><div class="catalog-search-field">
-            <input type="text" id="searchInput" inputmode="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" aria-label="Назва, автор або ISBN" placeholder="Назва, автор або ISBN…" class="search-box">
-            <button type="button" id="clearBookSearch" aria-label="Очистити пошук" hidden>✕</button>
-        </div></div>
+        <div class="catalog-head">
+            <div class="catalog-search-field">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+                <input type="text" id="searchInput" inputmode="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Назва, автор або ISBN" placeholder="Назва, автор або ISBN…" class="search-box">
+                <button type="button" id="clearBookSearch" aria-label="Очистити пошук" hidden>✕</button>
+            </div>
+            <div id="searchModes" role="group" aria-label="Де шукати">
+                <button data-mode="all" aria-pressed="true">Усе</button>
+                <button data-mode="title" aria-pressed="false">Назва</button>
+                <button data-mode="author" aria-pressed="false">Автор</button>
+            </div>
+        </div>
         <div id="searchResults" class="sheet-scroll px-4 pb-6 overflow-y-auto flex-1">
-            <button onclick="openScanner()" class="w-full mb-2 p-3 text-center text-sm font-semibold text-white bg-zinc-800 rounded-xl active:scale-95 transition-transform">📷 Сканувати штрих-код</button>
-            <button onclick="openManualForm()" class="w-full mb-3 p-3 text-center text-sm font-semibold text-primary-600 bg-primary-50 rounded-xl active:scale-95 transition-transform">✍️ Додати вручну</button>
-            <div id="searchItems" aria-live="polite" class="search-items"></div>
+            <div class="catalog-actions">
+                <button type="button" onclick="openScanner()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M7 8v8m4-8v8m2-8v8m4-8v8"/></svg>Сканувати ISBN</button>
+                <button type="button" onclick="openManualForm()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>Додати вручну</button>
+            </div>
+            <div id="catalogStatus" role="status"></div>
+            <div id="searchItems" class="search-items"></div>
         </div>
     </div>
 
@@ -364,10 +375,11 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=32"></script>
-    <script defer src="reading-tools.js?v=32"></script>
-    <script defer src="library-storage.js?v=32"></script>
-    <script defer src="library-insights.js?v=32"></script>
-    <script defer src="app.js?v=32"></script>
+    <script defer src="book-tools.js?v=33"></script>
+    <script defer src="reading-tools.js?v=33"></script>
+    <script defer src="library-storage.js?v=33"></script>
+    <script defer src="library-insights.js?v=33"></script>
+    <script defer src="catalog.js?v=33"></script>
+    <script defer src="app.js?v=33"></script>
 </body>
 </html>

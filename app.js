@@ -8,7 +8,7 @@ function readPreference(key){
     try{return localStorage.getItem(key);}catch{return null;}
 }
 let libraryReady=false;
-let currentUser=null,myLibrary=[],tempSelectedBook=null,timeoutId=null;
+let currentUser=null,myLibrary=[],tempSelectedBook=null;
 let currentLibraryTab='reading',viewMode=readPreference('viewMode')||'list';
 let rendition=null,currentReaderBookId=null,currentBookInstance=null;
 let readerOpening=false,readerProgressTimer,flushReaderProgress;
@@ -157,6 +157,7 @@ function updateKeyboardLayout(){
     const unzoomed=viewport&&Math.abs(viewport.scale-1)<.03&&viewport.height>0;
     const keyboard=Boolean(unzoomed&&(textField||keyboardWasOpen)&&layoutHeight-viewport.height>115);
     document.body.classList.toggle('keyboard-open',keyboard);
+    document.body.classList.toggle('compact-keyboard',keyboard&&viewport.height<335);
     const style=document.documentElement.style;
     const bottomGap=unzoomed?Math.max(0,layoutHeight-viewport.height-viewport.offsetTop):0;
     if(unzoomed){
@@ -549,6 +550,7 @@ auth.onAuthStateChanged(user=>{
     libraryFilterQuery='';
     document.getElementById('librarySearchInput').value='';
     if(currentReaderBookId)closeReader();
+    resetBookSearch();
     currentUser=user;
     tempSelectedBook=null;
     document.getElementById('knownSeries').replaceChildren();
@@ -744,6 +746,7 @@ function openScanner(){
             await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:140},aspectRatio:1},text=>{
                 if(session.cancelled)return;
                 closeScanner();
+                selectSearchMode('all',false);
                 searchInput.value=text;
                 searchInput.dispatchEvent(new Event('input'));
             },()=>{});
@@ -772,229 +775,6 @@ function closeScanner(){
         finally{scannerSession=null;}
     });
 }
-
-// ===== SEARCH =====
-const searchInput=document.getElementById('searchInput'),searchItems=document.getElementById('searchItems');
-const searchResults=document.getElementById('searchResults');
-const clearSearchButton=document.getElementById('clearBookSearch');
-
-const googleBooksKey='AIzaSyDkpAZ7A8sYoVmd9hzl0OI5K8eli8blsME';
-let searchController;
-
-function canonicalIsbn(value){
-    const isbn=String(value||'').replace(/[\s-]/g,'').toUpperCase();
-    if(/^\d{13}$/.test(isbn))return isbn;
-    if(!/^\d{9}[\dX]$/.test(isbn))return '';
-    const prefix='978'+isbn.slice(0,9);
-    const sum=Array.from(prefix,(digit,index)=>Number(digit)*(index%2?3:1)).reduce((a,b)=>a+b,0);
-    return prefix+(10-sum%10)%10;
-}
-
-async function catalogResponse(url,signal){
-    if(signal.aborted)throw new DOMException('Search cancelled','AbortError');
-    const controller=new AbortController();
-    const abort=()=>controller.abort();
-    signal.addEventListener('abort',abort,{once:true});
-    const timeout=setTimeout(abort,4500);
-    try{
-        const response=await fetch(url,{signal:controller.signal});
-        if(!response.ok)throw new Error(`Catalog HTTP ${response.status}`);
-        return await response.json();
-    }finally{
-        clearTimeout(timeout);
-        signal.removeEventListener('abort',abort);
-    }
-}
-
-async function searchCatalogs(query,signal,onResults){
-    const authorQuery=query.match(/^author:"(.+)"$/i);
-    const term=authorQuery?authorQuery[1]:query;
-    const isbn=authorQuery?'':canonicalIsbn(term);
-    const googleQuery=isbn?`isbn:${isbn}`:authorQuery?`inauthor:"${term}"`:`intitle:"${term}"`;
-    const googleFallback=isbn|| (authorQuery?`"${term}"`:term);
-    const google=async q=>{
-        const params=new URLSearchParams({q,key:googleBooksKey,printType:'books',maxResults:authorQuery?'40':'20'});
-        const data=await catalogResponse(`https://www.googleapis.com/books/v1/volumes?${params}`,signal);
-        return (data.items||[]).filter(item=>item.volumeInfo?.title).map(({id,volumeInfo:b})=>({
-            googleId:id,title:b.title,author:b.authors?.[0]||'Невідомий',authors:b.authors||[],
-            pagesTotal:b.pageCount||null,image:(b.imageLinks?.thumbnail||b.imageLinks?.smallThumbnail||'').replace(/^http:/i,'https:'),description:(b.description||'').replace(/<[^>]*>/g,''),
-            genre:b.categories?.[0]||'',publishedDate:b.publishedDate||'',
-            identifiers:(b.industryIdentifiers||[]).map(value=>value.identifier),source:'Google Books'
-        }));
-    };
-    const apple=async()=>{
-        const params=new URLSearchParams({term:isbn||term,entity:'ebook',country:'ua',limit:isbn?'5':'25'});
-        if(authorQuery)params.set('attribute','authorTerm');
-        const data=await catalogResponse(`https://itunes.apple.com/search?${params}`,signal);
-        return (data.results||[]).filter(book=>book.trackName).map(book=>({
-            googleId:`apple_${book.trackId}`,title:book.trackName,author:book.artistName||'Невідомий',
-            pagesTotal:null,image:(book.artworkUrl100||'').replace('100x100bb','400x400bb'),
-            description:(book.description||'').replace(/<[^>]*>/g,''),genre:book.genres?.[0]||'',
-            publishedDate:(book.releaseDate||'').slice(0,4),source:'Apple Books'
-        }));
-    };
-    const openLibrary=async()=>{
-        const params=new URLSearchParams({
-            lang:'uk',limit:'15',fields:isbn
-                ?'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,isbn'
-                :'key,title,author_name,first_publish_year,cover_i,number_of_pages_median'
-        });
-        if(isbn)params.set('q',`isbn:${isbn}`);
-        else if(authorQuery)params.set('author',term);
-        else params.set('q',term);
-        const data=await catalogResponse(`https://openlibrary.org/search.json?${params}`,signal);
-        return (data.docs||[]).filter(book=>book.key&&book.title).map(book=>({
-            googleId:`openlibrary_${book.key.split('/').pop()}`,title:book.title,author:book.author_name?.[0]||'Невідомий',
-            authors:book.author_name||[],pagesTotal:book.number_of_pages_median||null,
-            image:book.cover_i?`https://covers.openlibrary.org/b/id/${book.cover_i}-M.jpg?default=false`:'',
-            description:'',genre:'',publishedDate:String(book.first_publish_year||''),
-            identifiers:isbn&&(book.isbn||[]).some(value=>canonicalIsbn(value)===isbn)?[isbn]:[],source:'Open Library'
-        }));
-    };
-
-    const normalize=value=>normalizeReadingSearch(value).replace(/ё/g,'е');
-    const needle=normalize(term);
-    const authorParts=needle.split(' ');
-    const rank=book=>{
-        if(isbn)return (book.identifiers||[]).some(value=>canonicalIsbn(value)===isbn)?0:1;
-        const title=normalize(book.title);
-        return title===needle?0:title.startsWith(needle)?1:title.includes(needle)?2:3;
-    };
-    const byCatalog=[];
-    function collect(){
-        const seen=new Map();
-        for(const book of byCatalog.flat()){
-            if(authorQuery&&!(book.authors?.length?book.authors:[book.author]).some(author=>
-                authorParts.every(part=>normalize(author).includes(part))))continue;
-            const key=bookWorkKey(book)||book.googleId||book.title;
-            const previous=seen.get(key);
-            if(!previous||rank(book)<rank(previous))seen.set(key,book);
-            else if(!previous.image&&book.image)seen.set(key,{...previous,image:book.image});
-        }
-        return [...seen.values()].sort((a,b)=>
-            (authorQuery?0:rank(a)-rank(b))||Number(Boolean(b.image))-Number(Boolean(a.image))||
-            (authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):0)).slice(0,30);
-    }
-    const requests=[google(googleQuery),google(googleFallback),apple(),openLibrary()];
-    const sources=await Promise.allSettled(requests.map(async (request,index)=>{
-        byCatalog[index]=await request;
-        if(!signal.aborted&&onResults){
-            const books=collect();
-            if(books.length)onResults(books);
-        }
-    }));
-    return {books:collect(),failed:sources.every(source=>source.status==='rejected')};
-}
-
-function renderSearchResults(books,failed){
-    if(!books.length){
-        searchItems.textContent=failed?'Каталоги тимчасово недоступні. Спробуйте ще раз.':'Книг не знайдено.';
-        return;
-    }
-    if(!searchItems.children.length)searchItems.textContent='';
-    const previous=new Map(Array.from(searchItems.children,element=>[element.dataset.book,element]));
-    const results=[];
-    for(const {authors,...book} of books){
-        const key=book.googleId||book.title+'|'+book.author;
-        const saved=previous.get(key);
-        if(saved&&saved.dataset.cover===book.image){results.push(saved);continue;}
-        const existing=libraryMatch(book);
-        const trashed=libraryMatch(book,trashedBooks);
-        const result=document.createElement('button');
-        result.type='button';
-        result.dataset.book=key;
-        result.dataset.cover=book.image;
-        result.className='search-result';
-        result.innerHTML=`<img loading="lazy" decoding="async" src="${bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" alt="">
-            <span class="min-w-0"><strong class="block truncate">${escapeHtml(book.title)}</strong>
-            <span class="block truncate text-muted">${escapeHtml(book.author)}</span>
-            <small class="text-muted">${book.source}</small></span>
-            ${existing?'<span class="in-library">У бібліотеці</span>':trashed?'<span class="in-library">У кошику</span>':''}`;
-        result.onclick=()=>{
-            const match=libraryMatch(book);
-            if(!match&&libraryMatch(book,trashedBooks)){openLibraryTrash();return;}
-            showBookDetails(match||book,!match);
-        };
-        results.push(result);
-    }
-    const wanted=new Set(results);
-    for(const child of previous.values())if(!wanted.has(child))child.remove();
-    results.forEach((child,index)=>{
-        if(searchItems.children[index]!==child)searchItems.insertBefore(child,searchItems.children[index]||null);
-    });
-}
-
-function cancelBookSearch(){
-    clearTimeout(timeoutId);
-    searchController?.abort();
-    searchController=null;
-    searchItems.removeAttribute('aria-busy');
-}
-
-function resetBookSearch(){
-    cancelBookSearch();
-    searchInput.value='';
-    clearSearchButton.hidden=true;
-    searchItems.replaceChildren();
-    searchResults.scrollTop=0;
-}
-
-function clearBookSearch(){
-    searchInput.focus({preventScroll:true});
-    resetBookSearch();
-}
-
-function openBookSearch(author=''){
-    resetBookSearch();
-    openSheet('searchSheet');
-    if(author){
-        searchInput.value=`author:"${author}"`;
-        runBookSearch();
-    }
-}
-
-function runBookSearch(){
-    cancelBookSearch();
-    const query=searchInput.value.trim();
-    clearSearchButton.hidden=!searchInput.value;
-    searchResults.scrollTop=0;
-    if(query.length<2){searchItems.replaceChildren();return;}
-    if(navigator.onLine===false){
-        searchItems.textContent='Для пошуку в каталогах потрібен інтернет. Пошук у бібліотеці доступний без мережі.';
-        return;
-    }
-    searchItems.setAttribute('aria-busy','true');
-    searchItems.textContent='Шукаємо книги…';
-    const controller=new AbortController();
-    searchController=controller;
-    timeoutId=setTimeout(async()=>{
-        try{
-            const {books,failed}=await searchCatalogs(query,controller.signal,results=>renderSearchResults(results,false));
-            if(!controller.signal.aborted)renderSearchResults(books,failed);
-        }catch(error){
-            if(!controller.signal.aborted){
-                console.warn(error);
-                renderSearchResults([],true);
-            }
-        }finally{
-            if(searchController===controller){
-                searchController=null;
-                searchItems.removeAttribute('aria-busy');
-            }
-        }
-    },450);
-}
-
-searchInput.addEventListener('input',runBookSearch);
-searchInput.addEventListener('keydown',event=>{
-    if(event.key!=='Enter'||event.isComposing)return;
-    event.preventDefault();
-    searchInput.blur();
-});
-clearSearchButton.addEventListener('pointerdown',event=>{
-    if(document.activeElement===searchInput)event.preventDefault();
-});
-clearSearchButton.addEventListener('click',clearBookSearch);
 
 function editSeriesFields(book){
     document.getElementById('editSeries').value=seriesName(book);

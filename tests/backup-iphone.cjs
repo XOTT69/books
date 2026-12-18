@@ -105,6 +105,8 @@ async function verify(browser,device,url){
         }
         await require('./organization.cjs')(page);
         await require('./insights.cjs')(page);
+        await require('./catalog.cjs')(page);
+        await require('./mobile.cjs')(page);
         const cards=page.locator('#myBooksContainer article');
         const dates=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.dataset.finished));
         assert.equal(await page.evaluate(()=>{
