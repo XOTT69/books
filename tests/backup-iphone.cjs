@@ -11,6 +11,36 @@ const server=http.createServer((req,res)=>{
     res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.json':'application/json','.css':'text/css','.png':'image/png'})[path.extname(file)]||'text/plain');
     fs.createReadStream(file).pipe(res);
 });
+async function verifyProductionLogin(browser){
+    const context=await browser.newContext({serviceWorkers:'block'});
+    try{
+        const origin='https://booksv1.vercel.app';
+        await context.addInitScript({path:path.join(__dirname,'library-fixture.js')});
+        await context.route('**/*',route=>{
+            const req=new URL(route.request().url());
+            if(req.origin===origin)return route.fulfill({path:path.join(root,req.pathname==='/'?'index.html':req.pathname)});
+            return route.fulfill({body:'',contentType:'application/javascript'});
+        });
+        const page=await context.newPage();
+        await page.goto(origin);
+        const actual=await page.evaluate(async()=>{
+            firebase.auth.GoogleAuthProvider=class {};
+            let redirects=0,results=0;
+            auth.signInWithPopup=async()=>{throw {code:'auth/popup-blocked'};};
+            auth.signInWithRedirect=async()=>{redirects++;};
+            auth.getRedirectResult=async()=>{results++;return {user:null};};
+            const button=document.querySelector('#authScreen button[onclick*="signInWithGoogle"]');
+            await signInWithGoogle(button);
+            await finishGoogleLogin();
+            await finishGoogleLogin();
+            const failed=document.getElementById('authError').textContent;
+            auth.signInWithPopup=async()=>{};
+            await signInWithGoogle(button);
+            return [firebaseConfig.authDomain,redirects,results,sessionStorage.getItem(googlePending),failed.includes('не завершено'),button.disabled];
+        });
+        assert.deepEqual(actual,['booksv1.vercel.app',1,1,null,true,false]);
+    }finally{await context.close();}
+}
 async function verify(browser,device,url){
     const context=await browser.newContext({...devices[device],serviceWorkers:'block',reducedMotion:'reduce'});
     try{
@@ -20,6 +50,25 @@ async function verify(browser,device,url){
         const errors=[];
         page.on('pageerror',e=>errors.push(e.message));
         await page.goto(url);
+        await page.evaluate(()=>{
+            firebase.auth.GoogleAuthProvider=class {};
+            window.attempts=0;
+            window.redirects=0;
+            auth.signInWithRedirect=()=>window.redirects++;
+            auth.signInWithPopup=async()=>{
+                window.attempts++;
+                throw {code:window.attempts===1?'auth/popup-blocked':'auth/popup-closed-by-user'};
+            };
+        });
+        const google=page.getByRole('button',{name:'Google',exact:true});
+        for(const message of ['заблокував','закрито']){
+            await google.tap();
+            await page.locator('#authError').waitFor({state:'visible',timeout:3000});
+            assert.ok((await page.locator('#authError').innerText()).includes(message));
+            assert.ok(await google.isEnabled());
+            assert.equal(page.url(),url);
+        }
+        assert.deepEqual(await page.evaluate(()=>[window.attempts,window.redirects]),[2,0]);
         const source=await page.evaluate(()=>{
             store.clear();
             for(const date of ['2018-09-25','2024-08-18','2026-11-10']){
@@ -256,7 +305,7 @@ async function verify(browser,device,url){
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     try{
         const browser=await webkit.launch();
-        try{for(const name of ['iPhone 17','iPhone 17 Pro'])await verify(browser,name,'http://127.0.0.1:'+server.address().port+'/');}
+        try{await verifyProductionLogin(browser);for(const name of ['iPhone 17','iPhone 17 Pro'])await verify(browser,name,'http://127.0.0.1:'+server.address().port+'/');}
         finally{await browser.close();}
     }finally{server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

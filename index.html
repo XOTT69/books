@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=34">
+    <link rel="manifest" href="manifest.json?v=35">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=34">
+    <link rel="stylesheet" href="utilities.css?v=35">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=34">
+    <link rel="stylesheet" href="library.css?v=35">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -101,7 +101,7 @@
     <div id="authScreen" class="fixed inset-0 z-[100] bg-surface flex items-center justify-center p-6 overflow-y-auto fade-in">
         <div class="w-full max-w-sm card-elevated p-8 my-auto">
             <div class="text-center mb-8"><div class="w-20 h-20 bg-gradient-to-br from-primary-400 to-primary-600 rounded-[22px] mx-auto mb-4 flex items-center justify-center shadow-lg shadow-primary-200"><span class="text-4xl">📚</span></div><h1 class="text-2xl font-black tracking-tight">ЧитайКо</h1><p class="text-muted text-sm mt-1">Ваша хмарна бібліотека</p></div>
-            <div id="authError" class="text-center text-sm text-white bg-red-500 font-medium p-3 rounded-xl mb-4 hidden"></div>
+            <div id="authError" role="alert" class="text-center text-sm text-white bg-red-500 font-medium p-3 rounded-xl mb-4 hidden"></div>
             <div class="space-y-3">
                 <input type="email" id="authEmail" autocomplete="email" autocapitalize="none" placeholder="Email" class="w-full p-3.5 bg-surface rounded-xl outline-none focus:ring-2 ring-primary-400 font-medium text-sm border border-slate-100">
                 <input type="password" id="authPassword" autocomplete="current-password" placeholder="Пароль (мін. 6)" class="w-full p-3.5 bg-surface rounded-xl outline-none focus:ring-2 ring-primary-400 font-medium text-sm border border-slate-100">
@@ -398,13 +398,13 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=34"></script>
-    <script defer src="reading-tools.js?v=34"></script>
-    <script defer src="library-storage.js?v=34"></script>
-    <script defer src="library-insights.js?v=34"></script>
-    <script defer src="library-extras.js?v=34"></script>
-    <script defer src="library-protection.js?v=34"></script>
-    <script defer src="catalog.js?v=34"></script>
-    <script defer src="app.js?v=34"></script>
+    <script defer src="book-tools.js?v=35"></script>
+    <script defer src="reading-tools.js?v=35"></script>
+    <script defer src="library-storage.js?v=35"></script>
+    <script defer src="library-insights.js?v=35"></script>
+    <script defer src="library-extras.js?v=35"></script>
+    <script defer src="library-protection.js?v=35"></script>
+    <script defer src="catalog.js?v=35"></script>
+    <script defer src="app.js?v=35"></script>
 </body>
 </html>

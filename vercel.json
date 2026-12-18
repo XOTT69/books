@@ -1,5 +1,6 @@
 {
     "rewrites": [
+        {"source": "/__/auth/:path*", "destination": "https://chitayko-pwa.firebaseapp.com/__/auth/:path*"},
         {"source": "/admin", "destination": "/admin.html"},
         {"source": "/:path*", "destination": "/index.html"}
     ],
@@ -10,6 +11,14 @@
                 {"key": "X-Content-Type-Options", "value": "nosniff"},
                 {"key": "X-Frame-Options", "value": "DENY"},
                 {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"}
+            ]
+        },
+        {
+            "source": "/__/auth/:path*",
+            "headers": [
+                {"key": "X-Frame-Options", "value": "SAMEORIGIN"},
+                {"key": "Cache-Control", "value": "private, no-store"},
+                {"key": "Referrer-Policy", "value": "no-referrer"}
             ]
         },
         {

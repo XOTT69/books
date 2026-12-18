@@ -1,20 +1,20 @@
-const CACHE_NAME = 'chitayko-v34';
+const CACHE_NAME = 'chitayko-v35';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html', ROOT).href;
 const STATIC_ASSETS = [
     './',
     'index.html',
-    'book-tools.js?v=34',
-    'reading-tools.js?v=34',
-    'library-storage.js?v=34',
-    'library-insights.js?v=34',
-    'library-extras.js?v=34',
-    'library-protection.js?v=34',
-    'catalog.js?v=34',
-    'app.js?v=34',
-    'library.css?v=34',
-    'utilities.css?v=34',
-    'manifest.json?v=34',
+    'book-tools.js?v=35',
+    'reading-tools.js?v=35',
+    'library-storage.js?v=35',
+    'library-insights.js?v=35',
+    'library-extras.js?v=35',
+    'library-protection.js?v=35',
+    'catalog.js?v=35',
+    'app.js?v=35',
+    'library.css?v=35',
+    'utilities.css?v=35',
+    'manifest.json?v=35',
     'icon-192.png'
 ].map(path => new URL(path, ROOT).href);
 const DEPENDENCIES = [
@@ -55,6 +55,10 @@ self.addEventListener('fetch', event => {
     const {request} = event;
     if (request.method !== 'GET') return;
 
+    // OAuth callbacks must never use the app shell or an offline fallback.
+    const url = new URL(request.url);
+    if (url.origin === self.location.origin && url.pathname.startsWith('/__/auth/')) return;
+
     if (request.mode === 'navigate' && request.url.startsWith(ROOT)) {
         event.respondWith((async () => {
             try {
@@ -68,7 +72,6 @@ self.addEventListener('fetch', event => {
         return;
     }
 
-    const url = new URL(request.url);
     const readerDependency = request.destination === 'script' &&
         ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'].includes(url.hostname);
     if (!STATIC_ASSETS.includes(request.url) && !DEPENDENCIES.includes(request.url) && !readerDependency) return;
