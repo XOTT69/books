@@ -6,7 +6,7 @@ let deviceShelfCatalog={},deviceShelfMembership={};
 let shelvesById=new Map();
 let libraryShelfOptions=[],libraryTagOptions=[];
 let unsubscribeOrganization;
-let organizationFilters={shelf:'',tag:'',favorite:false};
+let organizationFilters={shelf:'',tag:'',series:'',favorite:false};
 let libraryToolsView;
 let lastTrash;
 let undoTimeout;
@@ -19,10 +19,12 @@ function replaceBookRecords(books){
     allBookRecords=books;
     myLibrary=books.filter(book=>!isBookTrashed(book));
     indexReadingHistories(myLibrary);
+    removeOwnedRecommendations();
     refreshOpenReadingTimeline();
     trashedBooks=books.filter(isBookTrashed).sort((a,b)=>b.deletedAt-a.deletedAt);
     updateLibraryCounts();
     refreshShelfOptions();
+    librarySeriesOptions=uniqueLabels(myLibrary.map(seriesName).filter(Boolean));
     libraryTagOptions=uniqueLabels(myLibrary.flatMap(book=>labelNames(book.tags)));
     document.getElementById('trashCount').textContent=trashedBooks.length?`(${trashedBooks.length})`:'';
     refreshLibraryTools();
@@ -47,7 +49,12 @@ function resetBookTools(){
     shelvesById=new Map();
     libraryShelfOptions=[];
     libraryTagOptions=[];
-    organizationFilters={shelf:'',tag:'',favorite:false};
+    librarySeriesOptions=[];
+    const order=document.getElementById('librarySort');
+    order.value=currentUser?readPreference('librarySort_'+currentUser.uid)||'':'';
+    librarySort=order.value||'';
+    order.value=librarySort;
+    organizationFilters={shelf:'',tag:'',series:'',favorite:false};
     if(document.getElementById('libraryToolsSheet').classList.contains('open'))closeAllSheets();
     libraryToolsView=null;
     hideTrashUndo();
@@ -162,12 +169,55 @@ function loadLibraryOrganization(user){
     });
 }
 
+let librarySort='',librarySeriesOptions=[];
+const libraryCollator=new Intl.Collator('uk',{numeric:true,sensitivity:'base'});
+function seriesName(book){
+    return typeof book.seriesName==='string'?book.seriesName.trim():'';
+}
+function volumeNumber(book){
+    return Number.isFinite(book.seriesNumber)&&book.seriesNumber>=0?book.seriesNumber:null;
+}
+function seriesCaption(book){
+    const name=seriesName(book),number=volumeNumber(book);
+    return name?escapeHtml(name)+(number===null?'':' · № '+number):'';
+}
+function setLibrarySort(value){
+    librarySort=value;
+    try{localStorage.setItem('librarySort_'+currentUser.uid,value);}catch{}
+    render();
+    animateLibraryChange();
+}
+function sortEntries(entries){
+    const compare=libraryCollator.compare;
+    const items=entries.map(entry=>{
+        const {book}=entry;
+        const date=entry.date||(librarySort==='completion'?dateValue(book.dateFinished)||completionDates(book).sort().pop()||'':'');
+        return {entry,book,date,series:seriesName(book)};
+    });
+    items.sort((a,b)=>{
+        let diff=0;
+        switch(librarySort){
+            case 'author':diff=compare(a.book.author||'',b.book.author||'');break;
+            case 'added':diff=Number(b.book.dateAdded||0)-Number(a.book.dateAdded||0);break;
+            case 'rating':diff=Number(b.book.rating||0)-Number(a.book.rating||0);break;
+            case 'completion':diff=b.date.localeCompare(a.date);break;
+            case 'series':
+                diff=Number(!a.series)-Number(!b.series)||compare(a.series,b.series)||
+                    (volumeNumber(a.book)??Infinity)-(volumeNumber(b.book)??Infinity);
+                break;
+        }
+        return diff||compare(a.book.title||'',b.book.title||'')||b.date.localeCompare(a.date);
+    });
+    return items.map(item=>item.entry);
+}
+
 function updateOrganizationFilters(){
     const options={
+        series:librarySeriesOptions.map(name=>({id:labelKey(name),name})),
         shelf:libraryShelfOptions,
         tag:libraryTagOptions.map(name=>({id:labelKey(name),name}))
     };
-    for(const [field,id,all] of [['shelf','libraryShelf','Усі полиці'],['tag','libraryTag','Усі теги']]){
+    for(const [field,id,all] of [['series','librarySeries','Усі серії'],['shelf','libraryShelf','Усі полиці'],['tag','libraryTag','Усі теги']]){
         const select=document.getElementById(id);
         const labels=options[field];
         if(organizationFilters[field]&&!labels.some(label=>label.id===organizationFilters[field])){
@@ -181,6 +231,7 @@ function updateOrganizationFilters(){
 }
 function setOrganizationFilters(){
     organizationFilters={
+        series:document.getElementById('librarySeries').value,
         shelf:document.getElementById('libraryShelf').value,
         tag:document.getElementById('libraryTag').value,
         favorite:document.getElementById('libraryFavorites').checked
@@ -189,15 +240,16 @@ function setOrganizationFilters(){
     animateLibraryChange();
 }
 function hasOrganizationFilters(){
-    return Boolean(organizationFilters.shelf||organizationFilters.tag||organizationFilters.favorite);
+    return Boolean(organizationFilters.series||organizationFilters.shelf||organizationFilters.tag||organizationFilters.favorite);
 }
 function matchesOrganizationFilters(book){
-    return (!organizationFilters.favorite||book.favorite===true)&&
+    return (!organizationFilters.series||labelKey(seriesName(book))===organizationFilters.series)&&
+        (!organizationFilters.favorite||book.favorite===true)&&
         (!organizationFilters.shelf||bookShelfIds(book).has(organizationFilters.shelf))&&
         (!organizationFilters.tag||labelNames(book.tags).some(name=>labelKey(name)===organizationFilters.tag));
 }
 function canReorderBooks(){
-    return ['reading','planned'].includes(currentLibraryTab)&&!libraryFilterQuery&&!hasOrganizationFilters();
+    return !librarySort&&['reading','planned'].includes(currentLibraryTab)&&!libraryFilterQuery&&!hasOrganizationFilters();
 }
 
 function renderBookLabels(book){
@@ -263,7 +315,7 @@ function enableBookLongPress(container){
     });
 }
 
-const bookStatusLabels={reading:'Читаю',planned:'Заплановано',finished:'Прочитано'};
+const bookStatusLabels={reading:'Читаю',planned:'Заплановано',finished:'Прочитано',paused:'Відкладено',abandoned:'Не дочитано'};
 
 function openLibraryTools(mode,id,returnToSearch=false){
     const holder=document.getElementById('libraryToolsContent');
@@ -348,13 +400,14 @@ function refreshLibraryTools(){
     if(mode==='actions'){
         const active=document.activeElement?.dataset.action;
         const statuses=Object.entries(bookStatusLabels).filter(([status])=>status!==book.status&&
-            (!book.activeReread||status==='finished'));
+            (!book.activeReread||status!=='planned'));
         holder.innerHTML=`<div class="tool-list">
             ${actionButton('favorite',book.favorite===true?'Прибрати з обраного':'Додати в обране')}
             ${actionButton('organize','Полиці й теги')}
             <div class="tool-status">
                 <p class="text-muted">Змінити статус</p>
                 ${statuses.map(([status,label])=>actionButton('status',
+                    status==='reading'&&book.activeReread?'Продовжити перечитування':
                     status==='reading'&&isCompleted(book)?'Почати перечитування':
                     status==='finished'&&book.activeReread?'Завершити перечитування':label,'',status)).join('')}
             </div>

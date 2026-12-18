@@ -626,3 +626,8 @@ body.dark .tool-danger { color: #f7a39b; }
 .history-entry[aria-current="date"] strong::before { content: '✓ '; }
 .quote-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 2rem; }
 .quote-excerpt button { width: 1.8rem; height: 1.8rem; }
+
+.series-editor { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: .55rem; }
+.series-editor input { min-width: 0; padding: .8rem; border: 1px solid var(--line); background: var(--paper); color: var(--ink); border-radius: .8rem; font-size: 1rem; }
+.library-organization select { max-width: 100%; min-width: 0; flex: 1 1 9rem; }
+.series-caption { color: var(--accent-text); font-size: .825rem; font-weight: 600; overflow-wrap: anywhere; }

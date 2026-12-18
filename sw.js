@@ -1,16 +1,16 @@
-const CACHE_NAME = 'chitayko-v31';
+const CACHE_NAME = 'chitayko-v32';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html', ROOT).href;
 const STATIC_ASSETS = [
     './',
     'index.html',
-    'book-tools.js?v=31',
-    'reading-tools.js?v=31',
-    'library-storage.js?v=31',
-    'app.js?v=31',
-    'library.css?v=31',
-    'utilities.css?v=31',
-    'manifest.json?v=31',
+    'book-tools.js?v=32',
+    'reading-tools.js?v=32',
+    'library-storage.js?v=32',
+    'app.js?v=32',
+    'library.css?v=32',
+    'utilities.css?v=32',
+    'manifest.json?v=32',
     'icon-192.png'
 ].map(path => new URL(path, ROOT).href);
 const DEPENDENCIES = [

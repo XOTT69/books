@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=31">
+    <link rel="manifest" href="manifest.json?v=32">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=31">
+    <link rel="stylesheet" href="utilities.css?v=32">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=31">
+    <link rel="stylesheet" href="library.css?v=32">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -143,7 +143,7 @@
             <div id="quickResume" class="hidden"></div>
             <section id="rereadReminders" class="card-elevated reminder-list" hidden></section>
             <div class="library-tools">
-                <input type="search" id="librarySearchInput" enterkeyhint="search" aria-label="Пошук книг, нотаток і цитат" placeholder="Книги, нотатки, цитати…" class="search-box" oninput="filterLibrary(this.value)">
+                <input type="search" id="librarySearchInput" enterkeyhint="search" aria-label="Пошук книг, серій, тегів, ISBN, нотаток і цитат" placeholder="Книги, нотатки, цитати…" class="search-box" oninput="filterLibrary(this.value)">
                 <div class="view-switch" aria-label="Вигляд бібліотеки">
                     <button onclick="setViewMode('list')" id="view_list" aria-label="Список" aria-pressed="true">☰</button>
                     <button onclick="setViewMode('grid')" id="view_grid" aria-label="Обкладинки" aria-pressed="false">⊞</button>
@@ -153,11 +153,19 @@
                 <button onclick="setLibraryTab('reading')" id="tab_reading" class="pill active" aria-pressed="true">Читаю</button>
                 <button onclick="setLibraryTab('planned')" id="tab_planned" class="pill inactive" aria-pressed="false">Заплановано</button>
                 <button onclick="setLibraryTab('finished')" id="tab_finished" class="pill inactive" aria-pressed="false">Прочитано</button>
+                <button onclick="setLibraryTab('paused')" id="tab_paused" class="pill inactive" aria-pressed="false">Відкладено</button>
+                <button onclick="setLibraryTab('abandoned')" id="tab_abandoned" class="pill inactive" aria-pressed="false">Не дочитано</button>
                 <button onclick="setLibraryTab('all')" id="tab_all" class="pill inactive" aria-pressed="false">Усі</button>
             </div>
             <details class="library-organization">
-                <summary>Полиці й теги</summary>
+                <summary>Сортування, серії та полиці</summary>
                 <div class="library-filters">
+                    <select id="librarySort" aria-label="Сортування" onchange="setLibrarySort(this.value)">
+                        <option value="">Звичний порядок</option><option value="title">За назвою</option><option value="author">За автором</option>
+                        <option value="series">За серією і номером</option><option value="rating">Найвищі оцінки</option>
+                        <option value="added">Нещодавно додані</option><option value="completion">Останні завершення</option>
+                    </select>
+                    <select id="librarySeries" aria-label="Серія" onchange="setOrganizationFilters()"><option value="">Усі серії</option></select>
                     <select id="libraryShelf" aria-label="Фільтр за полицею" onchange="setOrganizationFilters()"><option value="">Усі полиці</option></select>
                     <select id="libraryTag" aria-label="Фільтр за тегом" onchange="setOrganizationFilters()"><option value="">Усі теги</option></select>
                     <label><input type="checkbox" id="libraryFavorites" onchange="setOrganizationFilters()"> Обране</label>
@@ -297,6 +305,11 @@
             <h3 class="text-lg font-bold mb-3">Редагувати</h3>
             <input type="text" id="editTitle" placeholder="Назва" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-sm">
             <input type="text" id="editAuthor" placeholder="Автор" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-sm">
+            <div class="series-editor">
+                <input id="editSeries" type="text" list="knownSeries" maxlength="150" aria-label="Назва серії" placeholder="Серія">
+                <input id="editVolume" type="number" min="0" step="any" inputmode="decimal" aria-label="Номер у серії" placeholder="№ тому">
+            </div>
+            <datalist id="knownSeries"></datalist>
             <input type="number" id="editPages" min="1" step="1" placeholder="Сторінок" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-sm">
             <input type="url" id="editImage" placeholder="URL обкладинки" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-xs">
             <div class="flex gap-2 pt-2"><button onclick="saveBookEdits()" class="flex-1 p-3.5 bg-primary-600 text-white font-bold rounded-xl text-sm active:scale-95">Зберегти</button><button onclick="cancelBookEdit()" class="flex-1 p-3.5 bg-slate-100 font-bold rounded-xl text-sm active:scale-95">Скасувати</button></div>
@@ -340,9 +353,9 @@
         async function loadChartJS(){await loadScript('https://cdn.jsdelivr.net/npm/chart.js');}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=31"></script>
-    <script defer src="reading-tools.js?v=31"></script>
-    <script defer src="library-storage.js?v=31"></script>
-    <script defer src="app.js?v=31"></script>
+    <script defer src="book-tools.js?v=32"></script>
+    <script defer src="reading-tools.js?v=32"></script>
+    <script defer src="library-storage.js?v=32"></script>
+    <script defer src="app.js?v=32"></script>
 </body>
 </html>

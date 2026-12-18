@@ -841,7 +841,7 @@ async function searchCatalogs(query,signal,onResults){
         const data=await catalogResponse(`https://www.googleapis.com/books/v1/volumes?${params}`,signal);
         return (data.items||[]).filter(item=>item.volumeInfo?.title).map(({id,volumeInfo:b})=>({
             googleId:id,title:b.title,author:b.authors?.[0]||'Невідомий',authors:b.authors||[],
-            pagesTotal:b.pageCount||null,image:b.imageLinks?.thumbnail||'',description:(b.description||'').replace(/<[^>]*>/g,''),
+            pagesTotal:b.pageCount||null,image:(b.imageLinks?.thumbnail||b.imageLinks?.smallThumbnail||'').replace(/^http:/i,'https:'),description:(b.description||'').replace(/<[^>]*>/g,''),
             genre:b.categories?.[0]||'',publishedDate:b.publishedDate||'',
             identifiers:(b.industryIdentifiers||[]).map(value=>value.identifier),source:'Google Books'
         }));
@@ -876,9 +876,9 @@ async function searchCatalogs(query,signal,onResults){
         }));
     };
 
-    const normalize=value=>value.normalize('NFKC').toLocaleLowerCase('uk').trim();
+    const normalize=value=>normalizeReadingSearch(value).replace(/ё/g,'е');
     const needle=normalize(term);
-    const resultKey=book=>normalize(book.title).replace(/[^\p{L}\p{N}]/gu,'')+'|'+normalize(book.author).replace(/[^\p{L}\p{N}]/gu,'');
+    const authorParts=needle.split(' ');
     const rank=book=>{
         if(isbn)return (book.identifiers||[]).some(value=>canonicalIsbn(value)===isbn)?0:1;
         const title=normalize(book.title);
@@ -886,14 +886,18 @@ async function searchCatalogs(query,signal,onResults){
     };
     const byCatalog=[];
     function collect(){
-        const seen=new Set();
-        return byCatalog.flat().filter(book=>{
-            if(authorQuery&&!(book.authors?.length?book.authors:[book.author]).some(author=>normalize(author).includes(needle)))return false;
-            const key=resultKey(book);
-            if(seen.has(key))return false;
-            seen.add(key);
-            return true;
-        }).sort((a,b)=>authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):rank(a)-rank(b)).slice(0,30);
+        const seen=new Map();
+        for(const book of byCatalog.flat()){
+            if(authorQuery&&!(book.authors?.length?book.authors:[book.author]).some(author=>
+                authorParts.every(part=>normalize(author).includes(part))))continue;
+            const key=bookWorkKey(book)||book.googleId||book.title;
+            const previous=seen.get(key);
+            if(!previous||rank(book)<rank(previous))seen.set(key,book);
+            else if(!previous.image&&book.image)seen.set(key,{...previous,image:book.image});
+        }
+        return [...seen.values()].sort((a,b)=>
+            (authorQuery?0:rank(a)-rank(b))||Number(Boolean(b.image))-Number(Boolean(a.image))||
+            (authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):0)).slice(0,30);
     }
     const requests=[google(googleQuery),google(googleFallback),apple(),openLibrary()];
     const sources=await Promise.allSettled(requests.map(async (request,index)=>{
@@ -917,12 +921,13 @@ function renderSearchResults(books,failed){
     for(const {authors,...book} of books){
         const key=book.googleId||book.title+'|'+book.author;
         const saved=previous.get(key);
-        if(saved){results.push(saved);continue;}
+        if(saved&&saved.dataset.cover===book.image){results.push(saved);continue;}
         const existing=libraryMatch(book);
         const trashed=libraryMatch(book,trashedBooks);
         const result=document.createElement('button');
         result.type='button';
         result.dataset.book=key;
+        result.dataset.cover=book.image;
         result.className='search-result';
         result.innerHTML=`<img loading="lazy" decoding="async" src="${bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" alt="">
             <span class="min-w-0"><strong class="block truncate">${escapeHtml(book.title)}</strong>
@@ -978,6 +983,10 @@ function runBookSearch(){
     clearSearchButton.hidden=!searchInput.value;
     searchResults.scrollTop=0;
     if(query.length<2){searchItems.replaceChildren();return;}
+    if(navigator.onLine===false){
+        searchItems.textContent='Для пошуку в каталогах потрібен інтернет. Пошук у бібліотеці доступний без мережі.';
+        return;
+    }
     searchItems.setAttribute('aria-busy','true');
     searchItems.textContent='Шукаємо книги…';
     const controller=new AbortController();
@@ -1011,7 +1020,12 @@ clearSearchButton.addEventListener('pointerdown',event=>{
 });
 clearSearchButton.addEventListener('click',clearBookSearch);
 
-function openManualForm(){tempSelectedBook='manual';toggleEditMode(true);document.getElementById('editTitle').value='';document.getElementById('editAuthor').value='';document.getElementById('editPages').value='';document.getElementById('editImage').value='';document.getElementById('statusButtons').classList.remove('hidden');openSheet('detailsSheet');}
+function editSeriesFields(book){
+    document.getElementById('editSeries').value=seriesName(book);
+    document.getElementById('editVolume').value=volumeNumber(book)??'';
+    document.getElementById('knownSeries').replaceChildren(...librarySeriesOptions.map(name=>new Option(name,name)));
+}
+function openManualForm(){editSeriesFields({});tempSelectedBook='manual';toggleEditMode(true);document.getElementById('editTitle').value='';document.getElementById('editAuthor').value='';document.getElementById('editPages').value='';document.getElementById('editImage').value='';document.getElementById('statusButtons').classList.remove('hidden');openSheet('detailsSheet');}
 // ===== DETAILS =====
 function showBookDetails(bookData,isNew=false,completionDate){
     if(!bookData)return;
@@ -1023,8 +1037,9 @@ function showBookDetails(bookData,isNew=false,completionDate){
     const showDate=dateValue(completionDate??(updateOpenCard&&details.dataset.book===lb.id?details.dataset.completion:''));
     tempSelectedBook=isNew?bookData:null;toggleEditMode(false);
     const sa=escapeHtml(lb.author||'Невідомий');
-    let h=`<div class="detail-cover flex gap-4 mb-5 fade-in"><img loading="lazy" decoding="async" ${isNew?`src="${bookCover(lb.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'"`:libraryCoverAttributes(lb)} alt="" class="w-24 h-36 object-cover rounded-2xl shadow-lg flex-shrink-0"><div class="flex flex-col justify-center min-w-0 flex-1"><h3 class="text-lg font-bold leading-tight mb-1.5">${escapeHtml(lb.title||'Без назви')}</h3><button onclick="openBookSearch(this.textContent.trim())" class="text-left w-fit px-2 py-0.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-semibold mb-2 active:scale-95">${sa}</button><span class="text-xs text-muted">📄 ${lb.pagesTotal?Number(lb.pagesTotal)+' стор.':'Кількість сторінок невідома'}</span>${!isNew&&!lb.activeReread?`<select aria-label="Статус книги" onchange="changeStatusFromDetails('${lb.id}',this.value)" class="mt-2 bg-slate-50 border border-slate-200 text-xs rounded-lg p-1.5 outline-none cursor-pointer"><option value="planned" ${lb.status==='planned'?'selected':''}>⏳ В планах</option><option value="reading" ${lb.status==='reading'?'selected':''}>📖 Читаю</option><option value="finished" ${lb.status==='finished'?'selected':''}>✅ Прочитано</option></select>`:''}</div></div>`;
+    let h=`<div class="detail-cover flex gap-4 mb-5 fade-in"><img loading="lazy" decoding="async" ${isNew?`src="${bookCover(lb.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'"`:libraryCoverAttributes(lb)} alt="" class="w-24 h-36 object-cover rounded-2xl shadow-lg flex-shrink-0"><div class="flex flex-col justify-center min-w-0 flex-1"><h3 class="text-lg font-bold leading-tight mb-1.5">${escapeHtml(lb.title||'Без назви')}</h3><button onclick="openBookSearch(this.textContent.trim())" class="text-left w-fit px-2 py-0.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-semibold mb-2 active:scale-95">${sa}</button><span class="text-xs text-muted">📄 ${lb.pagesTotal?Number(lb.pagesTotal)+' стор.':'Кількість сторінок невідома'}</span>${!isNew?`<select aria-label="Статус книги" onchange="changeStatusFromDetails('${lb.id}',this.value)" class="mt-2 bg-slate-50 border border-slate-200 text-xs rounded-lg p-1.5 outline-none cursor-pointer">${Object.entries(bookStatusLabels).filter(([status])=>!lb.activeReread||status!=='planned').map(([status,label])=>`<option value="${status}" ${lb.status===status?'selected':''}>${label}</option>`).join('')}</select>`:''}</div></div>`;
     if(!isNew){
+        if(seriesName(lb))h+=`<p class="series-caption mb-2">${seriesCaption(lb)}</p>`;
         h+=renderBookLabels(lb);
         h+=renderReadingHistory(lb,showDate);
         // Progress slider
@@ -1114,12 +1129,14 @@ function renderReadingHistory(book,selectedDate){
     const related=history.records||[];
     const dateInput=(label,field)=>`<label class="history-date">${label}<input type="date" value="${dateValue(book[field])}"
         onchange="saveManualDate('${id}','${field}',this)"></label>`;
-    const actions=book.activeReread
+    const actions=book.activeReread&&book.status!=='reading'
+        ?`<button class="primary-button" onclick="changeStatusFromDetails('${id}','reading')">Продовжити перечитування</button>`
+        :book.activeReread
         ?`<button class="primary-button" onclick="changeStatusFromDetails('${id}','finished')">Завершити перечитування</button>`
         :`<button class="primary-button" onclick="changeStatusFromDetails('${id}','reading')">Почати перечитування</button>`;
     return `<section class="reading-history card-elevated">
         <h4>Історія читання</h4>
-        ${book.activeReread?`<div class="history-entry"><strong>Перечитування триває</strong><span>${formatReadingDate(book.activeReread.started)}</span></div>`:''}
+        ${book.activeReread?`<div class="history-entry"><strong>${book.status==='reading'?'Перечитування триває':'Перечитування призупинено'}</strong><span>${formatReadingDate(book.activeReread.started)}</span></div>`:''}
         <div id="readingTimeline">${renderReadingTimeline(book,selectedDate)}</div>
         ${related.length>1?`<details class="history-edit"><summary>Збережені записи (${related.length})</summary>
             <div class="tool-list">${related.map(record=>`<button type="button" class="tool-action" data-book="${escapeHtml(record.id)}"
@@ -1173,6 +1190,10 @@ function saveRereadProgress(id,sessionId,progress){
 }
 
 function statusChanges(book,status,date,sessionId){
+    if(!Object.hasOwn(bookStatusLabels,status))return;
+    if(status==='paused'||status==='abandoned'||(book.activeReread&&status==='reading')){
+        return book.status===status?undefined:{status};
+    }
     if(status==='reading'&&!book.activeReread&&(isCompleted(book)||book.dateFinished)){
         return {status,activeReread:{id:sessionId,started:date},...(book.rereadReminderMonth?{rereadReminderMonth:null}:{})};
     }
@@ -1180,7 +1201,7 @@ function statusChanges(book,status,date,sessionId){
     if(status==='finished'&&book.activeReread){
         const started=dateValue(book.activeReread.started);
         const entry={started:started||null,finished:started>date?started:date};
-        return {status,rereads:[...rereads(book),entry],activeReread:null};
+        return {status,rereads:[...(Array.isArray(book.rereads)?book.rereads:[]),entry],activeReread:null};
     }
     if(book.activeReread)return;
     if(status==='finished')return {status,pagesRead:book.pagesTotal||book.pagesRead||0,dateFinished:book.dateFinished||date};
@@ -1271,6 +1292,7 @@ function openRecordEditor(id){
     const book=libraryBook(id);
     if(!book)return;
     tempSelectedBook=book;
+    editSeriesFields(book);
     for(const [input,key] of [['editTitle','title'],['editAuthor','author'],['editPages','pagesTotal'],['editImage','image']]){
         document.getElementById(input).value=book[key]??'';
     }
@@ -1283,6 +1305,14 @@ async function saveBookEdits(){
     const fields={title:document.getElementById('editTitle').value.trim()||'Без назви',
         author:document.getElementById('editAuthor').value.trim()||'Невідомий',
         pagesTotal:Number(pages.value)||null,image:document.getElementById('editImage').value.trim()};
+    const name=document.getElementById('editSeries');
+    const volume=document.getElementById('editVolume');
+    if(!volume.reportValidity())return false;
+    if(volume.value&&!name.value.trim()){name.focus();alert('Вкажіть назву серії для цього тому.');return false;}
+    if(name.value.trim()!==seriesName(book)||volume.value!==(volumeNumber(book)?.toString()??'')){
+        fields.seriesName=name.value.trim();
+        fields.seriesNumber=volume.value?Number(volume.value):null;
+    }
     if(book==='manual'){showBookDetails({...fields,description:'Вручну.'},true);return true;}
     if(!book?.id)return false;
     const button=document.querySelector('#editContent button');
@@ -1545,7 +1575,7 @@ function closeReader(){
 function clearLibraryFilters(){
     libraryFilterQuery='';
     document.getElementById('librarySearchInput').value='';
-    for(const id of ['libraryShelf','libraryTag','finishedYear','finishedRating'])document.getElementById(id).value='';
+    for(const id of ['librarySeries','libraryShelf','libraryTag','finishedYear','finishedRating'])document.getElementById(id).value='';
     for(const id of ['libraryFavorites','finishedReread'])document.getElementById(id).checked=false;
     finishedFilters={year:'',rating:'',reread:false};
     setOrganizationFilters();
@@ -1560,7 +1590,13 @@ function setLibraryTab(tab){
         button.setAttribute('aria-pressed',String(selected));
     }
     render();
-    if(changed)animateLibraryChange();
+    if(changed){
+        const tabs=document.getElementById('libraryTabs');
+        const active=document.getElementById('tab_'+tab);
+        const offset=active.getBoundingClientRect().left-tabs.getBoundingClientRect().left;
+        tabs.scrollBy({left:offset+(active.offsetWidth-tabs.clientWidth)/2,behavior:reducedMotion.matches?'instant':'smooth'});
+        animateLibraryChange();
+    }
 }
 
 function renderBookCard(book,completion){
@@ -1583,7 +1619,7 @@ function renderBookCard(book,completion){
         ${book.rating?`<span class="book-rating">★ ${Number(book.rating)||0}</span>`:''}
     </div>`:'';
     const statusLabel=currentLibraryTab==='all'?`<div class="book-meta">${escapeHtml(bookStatusLabels[book.status]||'Потребує перевірки')} ${formatReadingDate(book.dateFinished)}</div>`:'';
-    const actions=planned?`<button class="secondary-button" onclick="changeStatus('${id}','reading',event)">Почати читати</button>`
+    const actions=['paused','abandoned'].includes(currentLibraryTab)?`<button class="secondary-button" onclick="changeStatus('${id}','reading',event)">Продовжити читання</button>`:planned?`<button class="secondary-button" onclick="changeStatus('${id}','reading',event)">Почати читати</button>`
         :reading?`<div class="book-actions">
             ${localEpubIds.has(book.id)?`<button class="primary-button" onclick="readSavedEpubFromCard('${id}',event)">Продовжити</button>`:''}
             <input type="file" id="epubFile_${id}" accept=".epub" class="hidden" onchange="handleFileSelectAndSave(event,'${id}')">
@@ -1596,7 +1632,7 @@ function renderBookCard(book,completion){
             <img loading="lazy" decoding="async" ${libraryCoverAttributes(book)} alt="">
             <span class="book-card-info"><strong>${title}</strong><span class="text-muted">${author}</span></span>
         </button>
-        ${renderBookLabels(book)}${renderReadingSearchMatch(book,libraryFilterQuery)}${progress}${statusLabel}${completionMarkup}${actions}
+        ${seriesName(book)?`<p class="series-caption">${seriesCaption(book)}</p>`:''}${renderBookLabels(book)}${renderReadingSearchMatch(book,libraryFilterQuery)}${progress}${statusLabel}${completionMarkup}${actions}
     </article>`;
 }
 
@@ -1685,12 +1721,13 @@ function render(){
     updateOrganizationFilters();
     renderRereadReminders();
     const matching=myLibrary.filter(book=>matchesOrganizationFilters(book)&&matchesReadingSearch(book,q));
-    const reading=matching.filter(book=>book.status==='reading');
-    const planned=matching.filter(book=>book.status==='planned');
+    const byStatus={all:matching};
+    for(const status of ['reading','planned','paused','abandoned'])byStatus[status]=matching.filter(book=>book.status===status);
     const finished=matching.filter(isCompleted);
     const completedCards=finishedReadingCards(finished);
-    for(const [tab,label,books] of [['reading','Читаю',reading],['planned','Заплановано',planned],['finished','Прочитано',completedCards],['all','Усі',matching]]){
-        document.getElementById('tab_'+tab).innerHTML=`${label} <span>${books.length}</span>`;
+    byStatus.finished=completedCards;
+    for(const [tab,label] of Object.entries({...bookStatusLabels,all:'Усі'})){
+        document.getElementById('tab_'+tab).innerHTML=`${label} <span>${byStatus[tab].length}</span>`;
     }
     const container=document.getElementById('myBooksContainer');
     const filters=document.getElementById('finishedFilters');
@@ -1706,17 +1743,22 @@ function render(){
     yearSelect.value=finishedFilters.year;
     const filtered=hasOrganizationFilters()||(!filters.hidden&&(finishedFilters.year||finishedFilters.rating||finishedFilters.reread));
     document.getElementById('resetFilters').hidden=!filtered&&!q;
-    const list=currentLibraryTab==='all'?matching:currentLibraryTab==='reading'?reading:currentLibraryTab==='planned'?planned:
+    const list=currentLibraryTab!=='finished'?byStatus[currentLibraryTab]:
         !finishedFilters.year&&!finishedFilters.rating&&!finishedFilters.reread?completedCards:finishedReadingCards(finished.filter(book=>
             (!finishedFilters.rating||Number(book.rating)===Number(finishedFilters.rating))&&
             (!finishedFilters.reread||rereads(readingHistoryForCard(book)).length>0)),finishedFilters.year);
     if(!list.length){
-        const tips={all:'Додайте книгу до бібліотеки.',reading:'Додайте книгу, щоб почати читати.',planned:'Тут будуть книги, які ви хочете прочитати.',finished:'Тут будуть завершені книги.'};
+        const tips={paused:'Тут будуть відкладені книги.',abandoned:'Тут будуть книги, які ви не дочитали.',all:'Додайте книгу до бібліотеки.',reading:'Додайте книгу, щоб почати читати.',planned:'Тут будуть книги, які ви хочете прочитати.',finished:'Тут будуть завершені книги.'};
         updateBookCards(container,`<div class="library-empty"><h2>${q||filtered?'Книг не знайдено':'Поки порожньо'}</h2>
             <p>${q||filtered?'Спробуйте інший запит або змініть фільтри.':tips[currentLibraryTab]}</p></div>`);
         return;
     }
     const classes=`book-collection ${viewMode==='grid'?'book-grid':''}`;
+    if(librarySort&&(currentLibraryTab!=='finished'||librarySort!=='completion')){
+        const entries=currentLibraryTab==='finished'?list:list.map(book=>({book}));
+        displayCollection(container,[{entries:sortEntries(entries)}],classes);
+        return;
+    }
     if(currentLibraryTab==='finished'){
         list.sort((a,b)=>b.date.localeCompare(a.date));
         const groups=new Map();

@@ -19,6 +19,9 @@ function findReadingSearchMatch(book,query){
 
 function matchesReadingSearch(book,query){
     return !query||normalizeReadingSearch(book.title).includes(query)||normalizeReadingSearch(book.author).includes(query)||
+        normalizeReadingSearch(seriesName(book)).includes(query)||
+        labelNames(book.tags).some(tag=>normalizeReadingSearch(tag).includes(query.replace(/^#/,'')))||
+        (Boolean(canonicalIsbn(query))&&bookIsbns(book).includes(canonicalIsbn(query)))||
         Boolean(findReadingSearchMatch(book,query));
 }
 
@@ -1014,7 +1017,7 @@ function loadRealRecommendations(category='auto'){
     recommendationFeed?.controller.abort();
     recommendationFeed={
         key,category,language,queries:recommendationQueries(category,language),queryIndex:0,
-        failedQueries:[],emptyBatches:0,seen:new Set(),controller:new AbortController(),loading:false
+        failedQueries:[],emptyBatches:0,seen:new Set(),seenIsbns:new Set(),controller:new AbortController(),loading:false
     };
     document.getElementById('recommendationsList').replaceChildren();
     return fetchMoreRecommendations();
@@ -1060,7 +1063,8 @@ async function queryRecommendationCatalog({source,language,query,title,portal,pa
     const response=await catalogResponse(`https://openlibrary.org/search.json?${params}`,signal);
     const docs=Array.isArray(response.docs)?response.docs:[];
     const books=docs.flatMap(work=>{
-        const edition=work.editions?.docs?.find(book=>book.language?.includes(code)&&book.key&&book.title&&matchTitle(book.title)&&recommendationTitleIsBook(book.title));
+        const editions=work.editions?.docs?.filter(book=>book.language?.includes(code)&&book.key&&book.title&&matchTitle(book.title)&&recommendationTitleIsBook(book.title));
+        const edition=editions?.find(book=>book.cover_i)||editions?.[0];
         if(!edition)return [];
         return [{
             language,googleId:'openlibrary_'+edition.key.split('/').pop(),title:edition.title,author:work.author_name?.[0]||'Невідомий',
@@ -1077,6 +1081,9 @@ function makeRecommendationCard(book,key,category){
     card.className='card recommendation-card fade-in';
     card.dataset.recommendation=key;
     card.dataset.language=book.language;
+    card.dataset.work=bookWorkKey(book);
+    card.dataset.isbns=bookIsbns(book).join(',');
+    card.dataset.catalog=book.googleId||'';
     card.classList.toggle('recommendation-no-cover',!book.image);
     const open=document.createElement('button');
     open.type='button';
@@ -1144,6 +1151,26 @@ function renderRecommendationPager(feed,added){
     if(hasMore&&feed.emptyBatches<2&&(added||!feed.failedQueries.length))recommendationPager?.observe(footer);
 }
 
+function recommendationExclusions(){
+    const works=new Set(myLibrary.map(bookWorkKey).filter(Boolean));
+    const isbns=new Set(myLibrary.flatMap(bookIsbns));
+    const catalogs=new Set(myLibrary.map(book=>book.googleId).filter(Boolean));
+    return (work,ids,catalog)=>works.has(work)||catalogs.has(catalog)||ids.some(id=>isbns.has(id));
+}
+
+function removeOwnedRecommendations(){
+    const cards=document.querySelectorAll('#recommendationsList .recommendation-card');
+    if(!cards.length)return;
+    const owned=recommendationExclusions();
+    for(const card of cards){
+        const {work,isbns,catalog}=card.dataset;
+        if(owned(work,isbns.split(','),catalog))card.remove();
+    }
+    if(currentTab==='discover'&&!document.querySelector('#recommendationsList .recommendation-card')&&recommendationFeed&&!recommendationFeed.loading){
+        renderRecommendationPager(recommendationFeed,0);
+    }
+}
+
 async function fetchMoreRecommendations(){
     const feed=recommendationFeed;
     if(!feed||feed.loading||feed.queryIndex>=feed.queries.length)return;
@@ -1153,8 +1180,7 @@ async function fetchMoreRecommendations(){
     recommendationPager?.unobserve(status);
     status.textContent='Шукаємо книги…';
     const candidates=new Map();
-    const existingWorks=new Set(myLibrary.map(bookWorkKey).filter(Boolean));
-    const existingIsbns=new Set(myLibrary.flatMap(bookIsbns));
+    const existing=recommendationExclusions();
     const languages=feed.language?[feed.language]:Object.keys(recommendationLanguageCodes);
     try{
         for(let attempt=0;attempt<3&&feed.queryIndex<feed.queries.length;attempt++){
@@ -1168,7 +1194,7 @@ async function fetchMoreRecommendations(){
                 if(result.value.hasMore&&(query.page||1)<4)feed.queries.push({...query,page:(query.page||1)+1});
                 for(const book of result.value.books){
                     const key=recommendationKey(book.title,book.author);
-                    if(existingWorks.has(bookWorkKey(book))||bookIsbns(book).some(id=>existingIsbns.has(id))||feed.seen.has(key)||dismissedRecommendations.has(key))continue;
+                    if(!languages.includes(book.language)||existing(bookWorkKey(book),bookIsbns(book),book.googleId)||feed.seen.has(key)||dismissedRecommendations.has(key))continue;
                     const previous=candidates.get(key);
                     if(!previous||!previous.image&&book.image)candidates.set(key,book);
                 }
@@ -1178,7 +1204,11 @@ async function fetchMoreRecommendations(){
         }
         const sorted=[...candidates].filter(([key])=>!dismissedRecommendations.has(key))
             .sort(([,a],[,b])=>Number(Boolean(b.image))-Number(Boolean(a.image)));
-        const cards=sorted.map(([key,book])=>{
+        const owned=recommendationExclusions();
+        const cards=sorted.flatMap(([key,book])=>{
+            const ids=bookIsbns(book);
+            if(owned(bookWorkKey(book),ids,book.googleId)||ids.some(id=>feed.seenIsbns.has(id)))return [];
+            for(const id of ids)feed.seenIsbns.add(id);
             feed.seen.add(key);
             return makeRecommendationCard(book,key,feed.category);
         });
