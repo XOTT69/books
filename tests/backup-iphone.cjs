@@ -15,7 +15,7 @@ async function verify(browser,device,url){
     const context=await browser.newContext({...devices[device],serviceWorkers:'block',reducedMotion:'reduce'});
     try{
         await context.addInitScript({path:path.join(__dirname,'library-fixture.js')});
-        await context.route(u=>u.hostname!=='127.0.0.1',route=>route.fulfill({body:'',contentType:'application/javascript'}));
+        await context.route(u=>/^https?:$/.test(u.protocol)&&u.hostname!=='127.0.0.1',route=>route.fulfill({body:'',contentType:'application/javascript'}));
         const page=await context.newPage();
         const errors=[];
         page.on('pageerror',e=>errors.push(e.message));
@@ -103,10 +103,13 @@ async function verify(browser,device,url){
             assert.ok((await page.locator('#detailsContent').innerText()).includes(book.highlights[0].text));
             await page.getByRole('button',{name:'Закрити картку'}).tap();
         }
+        await require('./protection.cjs')(page);
+        await require('./features.cjs')(page);
         await require('./organization.cjs')(page);
         await require('./insights.cjs')(page);
         await require('./catalog.cjs')(page);
         await require('./mobile.cjs')(page);
+        await require('./layout.cjs')(page);
         const cards=page.locator('#myBooksContainer article');
         const dates=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.dataset.finished));
         assert.equal(await page.evaluate(()=>{

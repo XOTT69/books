@@ -62,13 +62,15 @@ function catalogQuery(query,mode='all'){
         const title=catalogWords(book.title);
         const authors=(book.authors?.length?book.authors:[book.author]).map(catalogWords);
         const authorMatch=authors.some(name=>parts.every(word=>contains(name,word)));
-        if(authorQuery)return authorMatch?0:Infinity;
+        const approximate=values=>parts.some(part=>part.length>=5)&&parts.every(part=>values.some(value=>
+            contains(value,part)||value.split(' ').some(word=>closeWord(part,word))));
+        if(authorQuery)return authorMatch?0:approximate(authors)?6:Infinity;
         if(title===needle)return 0;
         if(mode==='all'&&authorMatch)return 1;
         if(title.startsWith(needle+' '))return 2;
         if(parts.every(word=>contains(title,word)))return 3;
         if(mode==='all'&&parts.every(word=>contains(title,word)||authors.some(name=>contains(name,word))))return 4;
-        return Infinity;
+        return approximate(mode==='title'?[title]:[title,...authors])?6:Infinity;
     }
     return {term,authorQuery,isbn,invalid,rank};
 }
@@ -141,13 +143,21 @@ async function searchCatalogs(query,signal,onResults,mode='all'){
             if(confirmed&&sourcesByTitle.get(key).size<2)continue;
             const previous=seen.get(key);
             if(!previous||rank(book)<rank(previous))seen.set(key,book);
-            else if(!previous.image&&book.image)seen.set(key,{...previous,image:book.image});
+            else if((!previous.image&&book.image)||(!previous.description&&book.description)){
+                seen.set(key,{...previous,image:previous.image||book.image,description:previous.description||book.description||''});
+            }
         }
-        return [...seen.values()].sort((a,b)=>
+        const entries=[...seen.values()];
+        const precise=entries.some(book=>rank(book)<6);
+        return entries.filter(book=>(!precise||rank(book)<6)&&
+            !(book.source==='Вікідані'&&entries.some(other=>other.source!=='Вікідані'&&catalogWords(other.title)===catalogWords(book.title)))).sort((a,b)=>
             (authorQuery?0:rank(a)-rank(b))||scriptPenalty(a)-scriptPenalty(b)||Number(Boolean(b.image))-Number(Boolean(a.image))||
             (authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):0)).slice(0,30);
     }
     const requests=isbn?[google(googleQuery),openLibrary()]:[google(googleQuery),google(googleFallback),apple(),openLibrary()];
+    if(!isbn&&!authorQuery&&cyrillic&&term.length>=3){
+        requests.push(ukrainianSources(term,signal),ukrainianWorks(term,signal));
+    }
     const sources=await Promise.allSettled(requests.map(async (request,index)=>{
         byCatalog[index]=await request;
         if(!isbn&&!signal.aborted&&onResults){
@@ -206,6 +216,7 @@ function renderSearchResults(books){
             <small class="text-muted">${escapeHtml([book.id?formatReadingDate(book.dateFinished):book.source,book.id?'':String(book.publishedDate||'').slice(0,4),book.pagesTotal?book.pagesTotal+' с.':''].filter(Boolean).join(' · '))}</small></span>
             ${existing?'<span class="in-library">У бібліотеці</span>':trashed?'<span class="in-library">У кошику</span>':''}`;
         result.onclick=()=>{
+            rememberQuery();
             const match=book.id?libraryBook(book.id):libraryMatch(book);
             if(book.id&&!match){runBookSearch();return;}
             if(!match&&libraryMatch(book,trashedBooks)){openLibraryTrash();return;}
@@ -229,6 +240,7 @@ function cancelBookSearch(){
 
 function resetBookSearch(){
     cancelBookSearch();
+    document.getElementById('recentQueries').replaceChildren();
     selectSearchMode('all',false);
     catalogMessage('');
     searchInput.value='';
@@ -246,6 +258,7 @@ function clearBookSearch(){
 function openBookSearch(author=''){
     resetBookSearch();
     openSheet('searchSheet');
+    if(!author)showRecentQueries();
     if(author){
         selectSearchMode('author',false);
         searchInput.value=author;
@@ -260,6 +273,7 @@ function runBookSearch(){
     searchResults.scrollTop=0;
     searchItems.replaceChildren();
     catalogMessage('');
+    showRecentQueries();
     if(!query)return;
     const mode=searchMode;
     const {invalid,rank,isbn}=catalogQuery(query,mode);
@@ -290,6 +304,7 @@ function runBookSearch(){
             if(searchController!==controller)return;
             const count=display(books);
             if(isbn&&books.length>1)catalogMessage('Для цього ISBN є різні назви. Перевірте назву й автора перед додаванням.');
+            else if(books.length&&books.every(book=>rank(book)===6))catalogMessage('Схожі збіги · перевірте назву й автора.');
             else if(failed)catalogMessage('Каталоги тимчасово недоступні.',true);
             else if(!count&&!local.length)catalogMessage(partial?'Збігів немає. Частина каталогів не відповіла.':'Збігів немає. Спробуйте коротшу назву або перевірте автора.',partial);
             else catalogMessage([local.length?'У бібліотеці · '+local.length+(localResults.length>local.length?' із '+localResults.length:''):'',count?'У каталогах · '+count:'',partial?'Не всі джерела відповіли':''].filter(Boolean).join('   /   '));
@@ -315,9 +330,107 @@ window.addEventListener('online',()=>{
 searchInput.addEventListener('keydown',event=>{
     if(event.key!=='Enter'||event.isComposing)return;
     event.preventDefault();
+    rememberQuery();
     searchInput.blur();
 });
 clearSearchButton.addEventListener('pointerdown',event=>{
     if(document.activeElement===searchInput)event.preventDefault();
 });
 clearSearchButton.addEventListener('click',clearBookSearch);
+
+// One insertion, deletion, substitution or adjacent transposition. Only a
+// fallback for words long enough to be meaningful, never for book identity.
+function closeWord(a,b){
+    if(a===b)return true;
+    if(a.length<5||Math.abs(a.length-b.length)>1||/\d/.test(a+b))return false;
+    let i=0;
+    while(i<a.length&&a[i]===b[i])i++;
+    if(a.length!==b.length)return a.length>b.length?a.slice(i+1)===b.slice(i):a.slice(i)===b.slice(i+1);
+    return a.slice(i+1)===b.slice(i+1)||
+        (a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
+}
+async function ukrainianSources(term,signal){
+    const params=new URLSearchParams({origin:'*',action:'query',format:'json',formatversion:'2',generator:'search',
+        gsrsearch:'intitle:"'+term.replaceAll('"','')+'"',gsrlimit:'6',gsrnamespace:'0',
+        prop:'links|pageimages',plnamespace:'102',pllimit:'50',piprop:'name|thumbnail',pithumbsize:'320',pilimit:'6'});
+    const result=await catalogResponse('https://uk.wikisource.org/w/api.php?'+params,signal);
+    return (result.query?.pages||[]).flatMap(page=>{
+        if(!page.title||page.title.includes('/')||!/[.](pdf|djvu)$/i.test(page.pageimage||''))return [];
+        const cover=catalogWords(page.pageimage);
+        const authors=(page.links||[]).filter(link=>link.ns===102).map(link=>link.title.replace(/^Автор:/,''))
+            .filter(name=>cover.includes(catalogWords(name)));
+        if(authors.length!==1)return [];
+        return [{googleId:'uksources_'+page.pageid,title:page.title,author:authors[0],language:'uk',
+            image:page.thumbnail?.source||'',publishedDate:page.pageimage.match(/\b(1[5-9]\d\d|20\d\d)\b/)?.[1]||'',
+            description:'',source:'Вікіджерела'}];
+    });
+}
+async function ukrainianWorks(term,signal){
+    const params=new URLSearchParams({action:'wbsearchentities',format:'json',origin:'*',search:term,language:'uk',uselang:'uk',limit:'10'});
+    const result=await catalogResponse('https://www.wikidata.org/w/api.php?'+params,signal);
+    return (result.search||[]).flatMap(item=>{
+        const author=item.description?.match(/^(?:роман|повість|збірка|поема|книга)\s+(.{3,70})$/iu);
+        if(!item.label||!author||!item.id||!item.label.match(/[а-яіїєґ]/iu))return [];
+        return [{title:item.label,googleId:'wikidata_'+item.id,source:'Вікідані',description:item.description,
+            author:'Невідомий',image:'',publishedDate:''}];
+    });
+}
+function recentKey(){return 'search34:'+currentUser.uid;}
+function recentQueries(){
+    try{
+        const data=JSON.parse(readPreference(recentKey()));
+        return Array.isArray(data)?data.filter(row=>typeof row?.query==='string'&&['all','title','author'].includes(row.mode)).slice(0,8):[];
+    }catch{return [];}
+}
+function rememberQuery(){
+    if(!currentUser||searchInput.value.trim().length<2)return;
+    const query=searchInput.value.trim().slice(0,160);
+    try{localStorage.setItem(recentKey(),JSON.stringify([{query,mode:searchMode},...recentQueries().filter(row=>row.query!==query)].slice(0,8)));}catch{}
+}
+function showRecentQueries(){
+    const holder=document.getElementById('recentQueries');
+    holder.replaceChildren();
+    if(!currentUser||searchInput.value.trim())return;
+    const rows=recentQueries();
+    if(!rows.length)return;
+    const clear=document.createElement('button');
+    clear.textContent='Очистити історію';
+    clear.onclick=()=>{
+        try{localStorage.removeItem(recentKey());holder.replaceChildren();}catch{catalogMessage('Не вдалося очистити історію.');}
+    };
+    holder.append(clear);
+    for(const {query,mode} of rows){
+        const button=document.createElement('button');
+        button.textContent=query;
+        button.onclick=()=>{searchInput.value=query;selectSearchMode(mode);};
+        holder.append(button);
+    }
+}
+
+async function enrichBook(book,details){
+    if(!book||!currentUser||!navigator.onLine||!book.title||!book.author||
+       ((book.image||savedCover(book))&&book.description))return;
+    const user=currentUser;
+    const controller=new AbortController();
+    details.enrichment?.abort();
+    details.enrichment=controller;
+    try{
+        const result=await searchCatalogs(bookIsbns(book)[0]||book.title,controller.signal,undefined,'all');
+        if(details.enrichment!==controller||user!==currentUser||details.dataset.book!==book.id)return;
+        const exact=result.books.find(item=>bookWorkKey(item)&&bookWorkKey(item)===bookWorkKey(book));
+        if(!exact)return;
+        if(!book.image&&!savedCover(book)&&exact.image&&bookCoverUrl(exact.image)){
+            const img=details.querySelector('.detail-cover img');
+            if(img&&img.src.endsWith(PLACEHOLDER_IMG))img.src=bookCoverUrl(exact.image);
+        }
+        if(!book.description&&exact.description){
+            const desc=details.querySelector('.desc-scroll p:last-child');
+            if(desc)desc.textContent=exact.description;
+        }
+    }catch{/* Optional catalog enrichment must never block a saved book. */}
+}
+
+function saveEnrichment(input){
+    try{localStorage.setItem('enrich34:'+currentUser.uid,input.checked?'yes':'no');}
+    catch{input.checked=false;}
+}

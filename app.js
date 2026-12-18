@@ -80,7 +80,7 @@ function libraryCoverAttributes(book){
         verified?'https://books.google.com/books/content?id=hghZDwAAQBAJ&printsec=frontcover&img=1&zoom=1':''
     ];
     const sources=[...new Set(alternatives.map(bookCoverUrl).filter(Boolean))];
-    const src=escapeHtml(sources.shift()||PLACEHOLDER_IMG);
+    const src=escapeHtml(savedCover(book)||sources.shift()||PLACEHOLDER_IMG);
     return `src="${src}" data-cover-alternatives="${escapeHtml(JSON.stringify(sources))}" onerror="useNextLibraryCover(this)"`;
 }
 function useNextLibraryCover(img){
@@ -495,7 +495,7 @@ function renderQuickResume(){
     qr.classList.toggle('hidden',!book);
     if(!book)return;
     qr.innerHTML=`<div class="resume-card">
-        <img src="${bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" alt="">
+        <img src="${savedCover(book)||bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" alt="">
         <div class="min-w-0"><h2 class="truncate">${escapeHtml(book.title)}</h2>
         <p>Сторінка ${currentPages(book)}${book.pagesTotal?' з '+Number(book.pagesTotal):''}</p></div>
         <button class="primary-button" onclick="readSavedEpub('${escapeHtml(book.id)}')">Продовжити</button>
@@ -543,7 +543,8 @@ auth.onAuthStateChanged(user=>{
     shelvesReady=false;
     profileUnavailable=false;
     lastDailyKey=null;
-    for(const id of ['dailyCopies','libraryCounts','myBooksContainer','detailsContent','quickResume']){
+    document.getElementById('missingNotice').hidden=true;
+    for(const id of ['integrityState','dailyCopies','libraryCounts','myBooksContainer','detailsContent','quickResume']){
         document.getElementById(id)?.replaceChildren();
     }
     booksMarkup=undefined;
@@ -558,6 +559,10 @@ auth.onAuthStateChanged(user=>{
     resetBookTools();
     resetReadingTools();
     resetInsights();
+    resetCloud();
+    document.getElementById('enrichEnabled').checked=Boolean(user&&readPreference('enrich34:'+user.uid)==='yes');
+    setAppearance();
+    clearCustomCover();
     myLibrary=[];
     localEpubIds=new Set();
     previousEpubIds=new Set();
@@ -640,7 +645,7 @@ function loadLibrary(){
         const records=snapshot.docs.map(doc=>({...doc.data(),id:doc.id}));
         display(partial?withMissing(records,allBookRecords):records);
         if(libraryReady){
-            localforage.setItem(key,allBookRecords).catch(console.warn);
+            protectSnapshot(user,allBookRecords);
             saveDailyCopy();
         }
     },error=>{
@@ -691,6 +696,7 @@ function openSheet(id){
 }
 
 function hideSheet(sheet){
+    if(sheet.id==='detailsSheet')document.getElementById('detailsContent').enrichment?.abort();
     resetSheetDrag(sheet);
     sheet.classList.remove('open');
     sheet.inert=true;
@@ -777,6 +783,10 @@ function closeScanner(){
 }
 
 function editSeriesFields(book){
+    clearCustomCover();
+    const preview=document.getElementById('coverPreview');
+    delete preview.dataset.changed;
+    if(savedCover(book)){preview.src=savedCover(book);preview.hidden=false;}
     document.getElementById('editSeries').value=seriesName(book);
     document.getElementById('editVolume').value=volumeNumber(book)??'';
     document.getElementById('knownSeries').replaceChildren(...librarySeriesOptions.map(name=>new Option(name,name)));
@@ -793,11 +803,12 @@ function showBookDetails(bookData,isNew=false,completionDate){
     const showDate=dateValue(completionDate??(updateOpenCard&&details.dataset.book===lb.id?details.dataset.completion:''));
     tempSelectedBook=isNew?bookData:null;toggleEditMode(false);
     const sa=escapeHtml(lb.author||'Невідомий');
-    let h=`<div class="detail-cover flex gap-4 mb-5 fade-in"><img loading="lazy" decoding="async" ${isNew?`src="${bookCover(lb.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'"`:libraryCoverAttributes(lb)} alt="" class="w-24 h-36 object-cover rounded-2xl shadow-lg flex-shrink-0"><div class="flex flex-col justify-center min-w-0 flex-1"><h3 class="text-lg font-bold leading-tight mb-1.5">${escapeHtml(lb.title||'Без назви')}</h3><button onclick="openBookSearch(this.textContent.trim())" class="text-left w-fit px-2 py-0.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-semibold mb-2 active:scale-95">${sa}</button><span class="text-xs text-muted">📄 ${lb.pagesTotal?Number(lb.pagesTotal)+' стор.':'Кількість сторінок невідома'}</span>${!isNew?`<select aria-label="Статус книги" onchange="changeStatusFromDetails('${lb.id}',this.value)" class="mt-2 bg-slate-50 border border-slate-200 text-xs rounded-lg p-1.5 outline-none cursor-pointer">${Object.entries(bookStatusLabels).filter(([status])=>!lb.activeReread||status!=='planned').map(([status,label])=>`<option value="${status}" ${lb.status===status?'selected':''}>${label}</option>`).join('')}</select>`:''}</div></div>`;
+    let h=`<div class="detail-cover flex gap-4 mb-5 fade-in"><img loading="lazy" decoding="async" ${isNew?`src="${savedCover(lb)||bookCover(lb.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'"`:libraryCoverAttributes(lb)} alt="" class="w-24 h-36 object-cover rounded-2xl shadow-lg flex-shrink-0"><div class="flex flex-col justify-center min-w-0 flex-1"><h3 class="text-lg font-bold leading-tight mb-1.5">${escapeHtml(lb.title||'Без назви')}</h3><button onclick="openBookSearch(this.textContent.trim())" class="text-left w-fit px-2 py-0.5 bg-primary-50 text-primary-600 rounded-lg text-xs font-semibold mb-2 active:scale-95">${sa}</button><span class="text-xs text-muted">📄 ${lb.pagesTotal?Number(lb.pagesTotal)+' стор.':'Кількість сторінок невідома'}</span>${!isNew?`<select aria-label="Статус книги" onchange="changeStatusFromDetails('${lb.id}',this.value)" class="mt-2 bg-slate-50 border border-slate-200 text-xs rounded-lg p-1.5 outline-none cursor-pointer">${Object.entries(bookStatusLabels).filter(([status])=>!lb.activeReread||status!=='planned').map(([status,label])=>`<option value="${status}" ${lb.status===status?'selected':''}>${label}</option>`).join('')}</select>`:''}</div></div>`;
     if(!isNew){
-        if(seriesName(lb))h+=`<p class="series-caption mb-2">${seriesCaption(lb)}</p>`;
+        h+='<div class="series-guide"></div>';
         h+=renderBookLabels(lb);
         h+=renderReadingHistory(lb,showDate);
+        h+='<details class="revision-list mb-4"><summary>Історія змін на пристрої</summary><div></div></details>';
         // Progress slider
         if(lb.status==='reading'&&lb.pagesTotal>0){
             h+=`<div class="mb-5 p-4 card-elevated"><p class="text-[10px] font-bold uppercase text-muted mb-2">📊 Прогрес: <span id="sliderVal">${currentPages(lb)}</span> / ${Number(lb.pagesTotal)} стор.</p><input type="range" min="0" max="${Number(lb.pagesTotal)}" value="${currentPages(lb)}" class="progress-slider" oninput="document.getElementById('sliderVal').innerText=this.value" onchange="updateProgress('${lb.id}',this.value)"></div>`;
@@ -822,6 +833,10 @@ function showBookDetails(bookData,isNew=false,completionDate){
     details.innerHTML=h;
     if(!isNew){
         bindReviewEditor(lb);
+        seriesPanel(lb,details.querySelector('.series-guide'));
+        if(document.getElementById('enrichEnabled').checked)enrichBook(lb,details);
+        const history=details.querySelector('.revision-list');
+        history.ontoggle=()=>{if(history.open)showRevisions(history.querySelector('div'),lb);};
         for(const button of details.querySelectorAll('[data-quote]')){
             const quote=lb.highlights[Number(button.dataset.quote)];
             button.onclick=()=>deleteHighlight(lb.id,quote);
@@ -883,7 +898,7 @@ function renderReadingHistory(book,selectedDate){
     const history=readingHistoryForCard(book);
     const completed=isCompleted(book)||Boolean(book.dateFinished);
     const related=history.records||[];
-    const dateInput=(label,field)=>`<label class="history-date">${label}<input type="date" value="${dateValue(book[field])}"
+    const dateInput=(label,field)=>`<label class="history-date">${label}<input type="date" data-original="${dateValue(book[field])}" value="${dateValue(book[field])}"
         onchange="saveManualDate('${id}','${field}',this)"></label>`;
     const actions=book.activeReread&&book.status!=='reading'
         ?`<button class="primary-button" onclick="changeStatusFromDetails('${id}','reading')">Продовжити перечитування</button>`
@@ -978,8 +993,8 @@ async function savePastReread(event,id){
     button.disabled=true;
     try{
         const changes=await changeBook(id,book=>{
-            const entries=rereads(book);
-            if(entries.some(entry=>entry.finished===finished&&(entry.started||'')===started))return;
+            const entries=Array.isArray(book.rereads)?book.rereads:[];
+            if(entries.some(entry=>entry?.finished===finished&&(entry.started||'')===started))return;
             return {rereads:[...entries,{started:started||null,finished}]};
         });
         const book=libraryBook(id);
@@ -1071,6 +1086,8 @@ async function saveBookEdits(){
         fields.seriesName=name.value.trim();
         fields.seriesNumber=volume.value?Number(volume.value):null;
     }
+    const preview=document.getElementById('coverPreview');
+    if(preview.dataset.changed)fields.customCover=preview.hidden?null:preview.src;
     if(book==='manual'){showBookDetails({...fields,description:'Вручну.'},true);return true;}
     if(!book?.id)return false;
     // Editing series metadata must not send a stale cover, author or page count.
@@ -1134,6 +1151,16 @@ async function saveManualDate(id,field,input){
     const book=libraryBook(id);
     if(!book)return;
     try{
+        if(input.dataset.original!==undefined&&dateValue(book[field])!==input.dataset.original){
+            input.value=dateValue(book[field]);
+            input.dataset.original=input.value;
+            alert('Дату вже змінено. Перевірте актуальне значення.');
+            return;
+        }
+        if(!input.value&&book[field]&&!confirm('Прибрати цю дату з вибраного запису?')){
+            input.value=dateValue(book[field]);
+            return;
+        }
         if(input.value&&((field==='dateStarted'&&book.dateFinished&&input.value>book.dateFinished)||(field==='dateFinished'&&book.dateStarted&&input.value<book.dateStarted))){
             alert('Початок читання має бути раніше завершення.');
             input.value=dateValue(book[field]);
@@ -1146,6 +1173,7 @@ async function saveManualDate(id,field,input){
             if(edited.dateStarted&&edited.dateFinished&&edited.dateStarted>edited.dateFinished)throw new Error('Invalid range');
             return {[field]:value};
         });
+        input.dataset.original=value||'';
     }catch(error){
         input.value=dateValue(book[field]);
         showWriteError(error);
@@ -1485,7 +1513,10 @@ function render(){
     const completedCards=finishedReadingCards(finished);
     byStatus.finished=completedCards;
     for(const [tab,label] of Object.entries({...bookStatusLabels,all:'Усі'})){
-        document.getElementById('tab_'+tab).innerHTML=`${label} <span>${byStatus[tab].length}</span>`;
+        const pill=document.getElementById('tab_'+tab);
+        if(!pill.firstElementChild)pill.innerHTML=`<b>${label}</b><span></span>`;
+        const count=String(byStatus[tab].length);
+        if(pill.lastElementChild.textContent!==count)pill.lastElementChild.textContent=count;
     }
     const container=document.getElementById('myBooksContainer');
     const filters=document.getElementById('finishedFilters');
