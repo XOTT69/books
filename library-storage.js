@@ -34,6 +34,10 @@ async function exportEpub(id){
 }
 
 function exportLibrary(){
+    if(pendingImport?.running){
+        alert('Дочекайтеся завершення імпорту, щоб отримати повну копію.');
+        return;
+    }
     if(!currentUser||!libraryReady){
         alert('Дочекайтеся синхронізації книг.');
         return;
@@ -86,6 +90,7 @@ async function showDailyCopies(user){
 // Preserve the first confirmed snapshot of each active day before edits.
 let lastDailyKey;
 function saveDailyCopy(){
+    if(pendingImport?.running)return;
     if(!libraryReady||(!shelvesReady&&!profileUnavailable)||!currentUser||!allBookRecords.length)return;
     const user=currentUser;
     const key=dailyBackupKey(user.uid,todayDate());

@@ -38,6 +38,18 @@ async function verify(browser,device,url){
         await page.evaluate(()=>{
             store.clear();profile.shelfCatalog={};profile.shelfNames=[];publishProfile();publishLibrary();
         });
+        await page.evaluate(async()=>{
+            await snapshotQueue;
+            await localforage.removeItem(dailyBackupKey('fixture',todayDate()));
+            lastDailyKey=null;
+            pendingImport={running:true};
+            store.set('partial',{title:'Проміжний запис',status:'planned'});
+            publishLibrary();
+            await snapshotQueue;
+            store.clear();publishLibrary();
+            pendingImport=null;
+        });
+        assert.equal(await page.evaluate(()=>lastDailyKey),null);
         async function restore(data){
             const chooser=page.waitForEvent('filechooser');
             await page.evaluate(()=>importLibrary(true));
@@ -51,6 +63,10 @@ async function verify(browser,device,url){
             await page.evaluate(()=>closeLibraryTools());
         }
         await restore(payload);
+        assert.deepEqual(await page.evaluate(async()=>{
+            await snapshotQueue;
+            return (await localforage.getItem(dailyBackupKey('fixture',todayDate()))).records;
+        }),JSON.parse(payload).records);
         assert.deepEqual(await page.evaluate(()=>[...store]),source);
         assert.equal(await page.evaluate(()=>profile.shelfCatalog['known-modern'].name),'Сучасна');
         await page.locator('#tab_finished').tap();

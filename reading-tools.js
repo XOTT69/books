@@ -635,6 +635,7 @@ async function commitLibraryImport(form){
         status.textContent='Імпорт перервався. Можна повторити, щоб продовжити з решти записів.';
     }finally{
         plan.running=false;
+        if(plan.done&&plan.user===currentUser)saveDailyCopy();
         button.disabled=Boolean(plan.done);
         if(!form.isConnected||libraryToolsView?.mode!=='import'){
             if(pendingImport===plan)pendingImport=null;
