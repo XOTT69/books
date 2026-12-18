@@ -1,5 +1,8 @@
 const PLACEHOLDER_IMG='icon-192.png';
 const firebaseConfig={apiKey:"AIzaSyAXgYW2_9ofKCvLoQFT6oMz0bCvbvldPGg",authDomain:"chitayko-pwa.firebaseapp.com",projectId:"chitayko-pwa",storageBucket:"chitayko-pwa.firebasestorage.app",messagingSenderId:"278531514478",appId:"1:278531514478:web:731dad47437f6aae2b067f",measurementId:"G-1JN4FBQ13K"};
+// Only the production origin has the registered Google callback and auth proxy.
+const sameOriginLogin=location.origin==='https://booksv1.vercel.app';
+if(sameOriginLogin)firebaseConfig.authDomain=location.host;
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore();
 db.enablePersistence({synchronizeTabs:true}).catch(e=>console.log(e.code));
@@ -537,6 +540,7 @@ async function refreshApp(button){
 // ===== AUTH =====
 auth.onAuthStateChanged(user=>{
     const as=document.getElementById('authScreen'),ap=document.getElementById('appScreen');
+    document.getElementById('authError').classList.add('hidden');
     unsubscribeLibrary?.();
     unsubscribeLibrary=null;
     libraryReady=false;
@@ -577,9 +581,59 @@ auth.onAuthStateChanged(user=>{
         loadLibraryOrganization(user);
     }else{as.classList.remove('hidden');as.classList.add('flex');ap.classList.add('hidden');document.getElementById('mainBottomNav').classList.add('hidden');}
 });
-function showErrorMsg(m){const e=document.getElementById('authError');e.innerText=m;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),6000);}
+function showErrorMsg(message){
+    const error=document.getElementById('authError');
+    error.textContent=message;
+    error.classList.remove('hidden');
+}
 async function handleAuth(type,btn){const ot=btn.innerText;btn.innerText="...";const em=document.getElementById('authEmail').value,pw=document.getElementById('authPassword').value;if(em.length<5||pw.length<6){btn.innerText=ot;return showErrorMsg("Email + пароль (6+)");}try{if(type==='login')await auth.signInWithEmailAndPassword(em,pw);else await auth.createUserWithEmailAndPassword(em,pw);}catch(er){showErrorMsg(er.message);}finally{btn.innerText=ot;}}
-async function signInWithGoogle(btn){const oh=btn.innerHTML;btn.innerText="...";const p=new firebase.auth.GoogleAuthProvider();try{await auth.signInWithPopup(p);}catch(er){if(er.code==='auth/popup-blocked')await auth.signInWithRedirect(p);else{showErrorMsg(er.message);btn.innerHTML=oh;}}}
+const googlePending='chytayko-google-pending';
+function googleError(error){
+    const messages={
+        'auth/popup-blocked':'Браузер заблокував вікно Google. Дозвольте спливні вікна для цього сайту й натисніть Google ще раз.',
+        'auth/popup-closed-by-user':'Вікно Google закрито до завершення входу. Натисніть Google ще раз і виберіть свій акаунт.',
+        'auth/network-request-failed':'Не вдалося з’єднатися з Google. Перевірте інтернет і повторіть спробу.',
+        'auth/web-storage-unsupported':'Браузер обмежує збереження сеансу. Перевірте дозвіл на збереження даних для цього сайту.',
+        'auth/account-exists-with-different-credential':'Ця адреса вже пов’язана з іншим способом входу. Скористайтеся попереднім способом.'
+    };
+    if(!currentUser)showErrorMsg(messages[error?.code]||'Вхід через Google не завершено. Повторіть спробу або увійдіть за наявним паролем.');
+}
+async function finishGoogleLogin(){
+    if(!sameOriginLogin)return;
+    try{
+        if(!sessionStorage.getItem(googlePending))return;
+        sessionStorage.removeItem(googlePending);
+        const result=await auth.getRedirectResult();
+        if(!result?.user&&!auth.currentUser)googleError();
+    }catch(error){googleError(error);}
+}
+finishGoogleLogin();
+async function signInWithGoogle(btn){
+    if(btn.disabled||currentUser)return;
+    document.getElementById('authError').classList.add('hidden');
+    btn.disabled=true;
+    btn.setAttribute('aria-busy','true');
+    const label=Array.from(btn.childNodes);
+    btn.textContent='Вхід через Google…';
+    try{
+        const provider=new firebase.auth.GoogleAuthProvider();
+        try{
+            await auth.signInWithPopup(provider);
+        }catch(error){
+            if(error.code!=='auth/popup-blocked'||!sameOriginLogin||currentUser)throw error;
+            // Redirect only with a first-party handler. Never retry on page load.
+            sessionStorage.setItem(googlePending,'1');
+            await auth.signInWithRedirect(provider);
+        }
+    }catch(error){
+        try{sessionStorage.removeItem(googlePending);}catch{}
+        googleError(error);
+    }finally{
+        btn.replaceChildren(...label);
+        btn.disabled=false;
+        btn.removeAttribute('aria-busy');
+    }
+}
 function logout(){auth.signOut();closeAllSheets();}
 
 // ===== LIBRARY =====
