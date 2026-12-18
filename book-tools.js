@@ -21,6 +21,7 @@ function replaceBookRecords(books){
     indexReadingHistories(myLibrary);
     refreshOpenReadingTimeline();
     trashedBooks=books.filter(isBookTrashed).sort((a,b)=>b.deletedAt-a.deletedAt);
+    updateLibraryCounts();
     refreshShelfOptions();
     libraryTagOptions=uniqueLabels(myLibrary.flatMap(book=>labelNames(book.tags)));
     document.getElementById('trashCount').textContent=trashedBooks.length?`(${trashedBooks.length})`:'';
@@ -134,23 +135,31 @@ function backupBookRecord(book){
 }
 
 function loadLibraryOrganization(user){
-    unsubscribeOrganization=db.collection('users').doc(user.uid).onSnapshot(snapshot=>{
+    unsubscribeOrganization=db.collection('users').doc(user.uid).onSnapshot({includeMetadataChanges:true},snapshot=>{
         if(currentUser!==user)return;
         const profile=snapshot.data()||{};
         applyRecommendationPreferences(profile,snapshot);
         if(profile.readingGoal){
-            localStorage.setItem('readingGoal_'+user.uid,profile.readingGoal);
+            try{localStorage.setItem('readingGoal_'+user.uid,profile.readingGoal);}catch{}
             updateGoalWidget();
         }
         const shelves=labelNames(profile.shelfNames);
         const catalog=profile.shelfCatalog||{};
-        if(JSON.stringify(shelfNames)===JSON.stringify(shelves)&&JSON.stringify(shelfCatalog)===JSON.stringify(catalog))return;
+        shelvesReady=!snapshot.metadata?.fromCache&&!snapshot.metadata?.hasPendingWrites;
+        if(JSON.stringify(shelfNames)===JSON.stringify(shelves)&&JSON.stringify(shelfCatalog)===JSON.stringify(catalog)){saveDailyCopy();return;}
         shelfNames=shelves;
         shelfCatalog=catalog;
+        saveDailyCopy();
         refreshShelfOptions();
         refreshLibraryTools();
         render();
-    },console.warn);
+    },error=>{
+        if(currentUser!==user)return;
+        console.warn(error);
+        shelvesReady=false;
+        profileUnavailable=true;
+        saveDailyCopy();
+    });
 }
 
 function updateOrganizationFilters(){
@@ -188,7 +197,7 @@ function matchesOrganizationFilters(book){
         (!organizationFilters.tag||labelNames(book.tags).some(name=>labelKey(name)===organizationFilters.tag));
 }
 function canReorderBooks(){
-    return currentLibraryTab!=='finished'&&!libraryFilterQuery&&!hasOrganizationFilters();
+    return ['reading','planned'].includes(currentLibraryTab)&&!libraryFilterQuery&&!hasOrganizationFilters();
 }
 
 function renderBookLabels(book){
@@ -371,7 +380,7 @@ function refreshLibraryTools(){
             '<p class="text-muted">Поки немає полиць.</p>';
     }else{
         holder.innerHTML=trashedBooks.length?`<ul class="tool-list">${trashedBooks.map(record=>
-            `<li class="trash-row"><span><strong>${escapeHtml(record.title)}</strong><span class="text-muted">${escapeHtml(record.author||'')}</span>${record.mergedInto?'<small class="text-muted">Дублікат після об’єднання</small>':''}</span>
+            `<li class="trash-row"><span><strong>${escapeHtml(record.title)}</strong><span class="text-muted">${escapeHtml(record.author||'')}</span>${record.dateFinished?'<small>'+formatReadingDate(record.dateFinished)+'</small>':''}${record.mergedInto?'<small class="text-muted">Дублікат після об’єднання</small>':''}</span>
                 <button type="button" class="secondary-button" data-action="restore" data-value="${escapeHtml(record.id)}"
                     aria-label="Відновити: ${escapeHtml(record.title)}">Відновити</button></li>`).join('')}</ul>`:
             '<p class="text-muted">Кошик порожній.</p>';
@@ -527,7 +536,7 @@ function enableLibraryToolsControls(){
         if(!button||!libraryToolsView||!currentUser)return;
         const {id}=libraryToolsView;
         const {action,value}=button.dataset;
-        if(handleReadingToolAction(action,value))return;
+        if(handleReadingToolAction(action,value,button.dataset.date))return;
         if(action==='favorite'){
             const book=libraryBook(id);
             if(book)updateBookInFirestore(id,{favorite:book.favorite!==true}).catch(showWriteError);

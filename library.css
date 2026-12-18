@@ -198,7 +198,7 @@ body.modal-open .backdrop { visibility: visible; opacity: 1; pointer-events: aut
 .history-actions details { margin-top: .65rem; }
 .history-actions summary { cursor: pointer; color: var(--accent-text); font-size: .84rem; }
 .year-stats { margin-bottom: 1rem; padding: 1.15rem; }
-.year-stats dl { display: flex; gap: 2rem; margin-top: .75rem; }
+.year-stats dl { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin-top: .75rem; }
 .year-stats dt { color: var(--muted); font-size: .8rem; }
 .year-stats dd { font: 1.8rem var(--serif); }
 
@@ -609,3 +609,20 @@ body.dark .tool-danger { color: #f7a39b; }
 .recommendation-settings label:has(:checked) { color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 .recommendation-settings input, .duplicate-choice input { accent-color: var(--accent); }
 .duplicate-plan li { white-space: normal; }
+
+#resetFilters[hidden], #detailsContent details[hidden] { display: none; }
+#resetFilters { margin-bottom: .75rem; }
+#dailyCopies summary, .review-status { color: var(--accent-text); margin-block: .5rem; }
+#dailyCopies summary { display: list-item; cursor: pointer; }
+#dailyCopies button { margin: .25rem .25rem .25rem 0; }
+.review-status p, .history-edit p { white-space: pre-wrap; overflow-wrap: anywhere; }
+#libraryTabs .pill { white-space: nowrap; }
+@media (max-width: 440px) {
+    #libraryTabs .pill { flex: 1 0 auto; padding-inline: .32rem; font-size: .79rem; }
+}
+
+.timeline-link { width: 100%; text-align: left; color: var(--accent-text); }
+.timeline-link strong::after { content: ' ›'; }
+.history-entry[aria-current="date"] strong::before { content: '✓ '; }
+.quote-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 2rem; }
+.quote-excerpt button { width: 1.8rem; height: 1.8rem; }

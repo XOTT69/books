@@ -37,11 +37,26 @@ function validMonth(value){
     return typeof value==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(value)&&value.slice(0,4)!=='0000'?value:'';
 }
 
+// Assign dates before applying filters. A restored record owns its original
+// completion even when another record also lists that date as a reread.
+function datedReadings(history){
+    const owners=new Map();
+    for(const record of history.records){
+        for(const date of completionDates(record)){
+            if(!owners.has(date))owners.set(date,record);
+        }
+    }
+    for(const record of history.records){
+        const date=dateValue(record.dateFinished);
+        if(date)owners.set(date,record);
+    }
+    return completionDates(history).map(date=>({
+        date,book:owners.get(date),label:date===history.dateFinished?'Перше читання':'Перечитування'
+    }));
+}
+
 function calendarEvents(){
-    return readingWorks.flatMap(book=>[
-        {book,date:dateValue(book.dateFinished),label:'Перше читання'},
-        ...rereads(book).map(entry=>({book,date:entry.finished,label:'Перечитування'}))
-    ]).filter(entry=>entry.date).sort((a,b)=>b.date.localeCompare(a.date));
+    return readingWorks.flatMap(datedReadings).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
 function openReadingCalendar(reset=true){
@@ -75,7 +90,7 @@ function renderReadingCalendar(){
     }).join('')}</div>
     <h3 class="calendar-month-heading">${monthName(selected)} ${year}</h3>
     ${matches.length?`<div class="tool-list">${matches.map(entry=>
-        `<button type="button" class="tool-action calendar-book" data-action="calendar-book" data-value="${escapeHtml(entry.book.id)}">
+        `<button type="button" class="tool-action calendar-book" data-action="calendar-book" data-date="${entry.date}" data-value="${escapeHtml(entry.book.id)}">
             <span><strong>${escapeHtml(entry.book.title)}</strong><small>${entry.label}</small></span>
             <time datetime="${entry.date}">${formatReadingDate(entry.date)}</time>
         </button>`).join('')}</div>`:'<p class="text-muted">За цей місяць завершень у бібліотеці немає.</p>'}`;
@@ -103,7 +118,7 @@ function refreshReadingTools(){
     return false;
 }
 
-function handleReadingToolAction(action,value){
+function handleReadingToolAction(action,value,date){
     if(action==='calendar-month'){
         calendarMonth=calendarMonth.slice(0,4)+'-'+value;
         renderReadingCalendar();
@@ -111,7 +126,7 @@ function handleReadingToolAction(action,value){
         return true;
     }
     if(action==='calendar-book'){
-        showLibraryBook(value);
+        showLibraryBook(value,date);
         return true;
     }
     return false;
@@ -371,7 +386,7 @@ function createImportPlan(records,user){
 }
 
 function validBackupBook(raw){
-    if(!raw||typeof raw.title!=='string'||!raw.title.trim())return false;
+    if(!raw||typeof raw.title!=='string')return false;
     const textFields=['author','image','description','review','genre','googleId','status','mergedInto'];
     if(textFields.some(field=>raw[field]!=null&&typeof raw[field]!=='string'))return false;
     for(const field of ['highlights','rereads','tags','shelves','shelfIds','identifiers']){
@@ -402,10 +417,23 @@ function createRestorePlan(file,user){
         const {id:recordId,...data}=raw;
         const current=existing.get(recordId);
         const differs=current&&!dataEquals(legacy?exportBookRecord(current):backupBookRecord(current),raw);
-        return {ref:parent.doc(recordId),data,existing:current,conflicts:[],differs};
+        const conflicts=[];
+        if(current&&isBookTrashed(current)&&!isBookTrashed(data)){
+            conflicts.push({id:'restore',label:'Повернути з кошика',fields:['deletedAt'],
+                before:{deletedAt:current.deletedAt},after:{deletedAt:null},changes:{deletedAt:null}});
+        }
+        return {ref:parent.doc(recordId),data,existing:current,conflicts,differs};
     });
+    const unknown=records.filter(book=>!Object.hasOwn(bookStatusLabels,book.status)).length;
     const count=groupReadingRecords(records.filter(book=>!isBookTrashed(book))).reduce((sum,group)=>sum+readingStartsByCompletion(group).length,0);
-    return {exact:true,user,rows,shelves,catalog,count,finished:new Set(),result:{added:0,updated:0,changed:0}};
+    const settings={};
+    if(!legacy&&file.settings){
+        const {readingGoal,recommendationPreferences,dismissedRecommendations}=file.settings;
+        if(Number.isInteger(readingGoal)&&readingGoal>=1&&readingGoal<=200)settings.readingGoal=readingGoal;
+        if(recommendationPreferences)settings.recommendationPreferences=cleanRecommendationPreferences(recommendationPreferences);
+        if(Array.isArray(dismissedRecommendations))settings.dismissedRecommendations=labelNames(dismissedRecommendations);
+    }
+    return {exact:true,user,rows,shelves,catalog,count,settings,unknown,finished:new Set(),result:{added:0,updated:0,changed:0}};
 }
 
 function importLibrary(exact=false){
@@ -421,7 +449,8 @@ function importLibrary(exact=false){
             const records=JSON.parse(await file.text());
             if(!exact&&!Array.isArray(records)&&records?.format!=='chytayko-library')throw new Error('Invalid backup');
             if(currentUser!==user)return;
-            pendingImport=exact?createRestorePlan(records,user):createImportPlan(Array.isArray(records)?records:records.records,user);
+            const ownBackup=records?.format==='chytayko-library'||(Array.isArray(records)&&records.length&&records.every(row=>row?.id&&row.status));
+            pendingImport=exact||ownBackup?createRestorePlan(records,user):createImportPlan(records,user);
             renderImportPlan();
             openLibraryTools('import');
         }catch(error){
@@ -433,6 +462,7 @@ function importLibrary(exact=false){
 }
 
 function importSummary(group,data){
+    if(group==='restore')return data.deletedAt?'У кошику':'У бібліотеці';
     if(group==='history'){
         return [importSummary('dates',data),...rereads(data).map(entry=>[formatReadingDate(entry.started),formatReadingDate(entry.finished)].filter(Boolean).join(' — '))].join(' · ');
     }
@@ -462,10 +492,13 @@ function renderImportPlan(){
     const existing=rows.filter(row=>row.existing);
     const newBooks=rows.filter(row=>!row.existing&&!row.archive);
     const newArchives=rows.filter(row=>row.archive).length;
+    const settingsAvailable=Object.keys(pendingImport.settings||{}).length>0;
     const conflictCount=existing.filter(row=>row.conflicts.length).length;
     const holder=document.getElementById('libraryToolsContent');
     holder.innerHTML=`<form class="import-plan" data-form="import-plan">
         ${pendingImport.exact?`<p>Відновлення копії · ${rows.length} записів · ${pendingImport.count} завершених читань. Буде додано лише відсутні записи. Наявні записи з відмінностями: ${rows.filter(row=>row.differs).length}.</p>`:''}
+        ${pendingImport.unknown?`<p>Невідомий статус у ${pendingImport.unknown} записах. Перевірте їх у вкладці «Усі».</p>`:''}
+        ${settingsAvailable?'<label><input type="checkbox" name="settings"> Додати відсутні налаштування цілі й рекомендацій</label>':''}
         <div class="import-summary"><span>Нові книги <strong>${newBooks.length}</strong></span>
             <span>У бібліотеці або кошику <strong>${existing.length}</strong></span>
             ${newArchives?`<span>Записи для кошика <strong>${newArchives}</strong></span>`:''}
@@ -474,7 +507,7 @@ function renderImportPlan(){
         ${newBooks.length?`<details><summary>Нові книги</summary><ul>${newBooks.map(row=>
             `<li>${escapeHtml(row.data.title)}${row.data.author?' · '+escapeHtml(row.data.author):''}</li>`).join('')}</ul></details>`:''}
         ${existing.length?`<details ${conflictCount?'open':''}><summary>Збіги з бібліотекою</summary>${rows.map((row,index)=>
-            row.existing?`<fieldset><legend>${escapeHtml(row.existing.title)}</legend>
+            row.existing?`<fieldset><legend>${escapeHtml(row.existing.title)} ${formatReadingDate(row.existing.dateFinished)}</legend>
                 ${row.existing.title!==row.data.title?`<p class="text-muted">У файлі: ${escapeHtml(row.data.title)}</p>`:''}
                 ${row.conflicts.length?row.conflicts.map(group=>
                 `<label>${group.label}<select name="conflict-${index}-${group.id}">
@@ -485,7 +518,7 @@ function renderImportPlan(){
                     <div><strong>${group.combine?'Після об’єднання':'З файлу'}</strong><p>${escapeHtml(importConflictContent(group.id,group.after))}</p></div>
                 </details>`).join(''):row.differs?'<p>Версія у бібліотеці відрізняється й буде збережена.</p>':'<p class="text-muted">Запис уже є.</p>'}</fieldset>`:'').join('')}</details>`:''}
         <p class="text-muted" role="status"></p>
-        <button type="submit" class="primary-button" ${!newBooks.length&&!newArchives&&!conflictCount&&!pendingImport.shelves?.length&&!Object.keys(pendingImport.catalog||{}).length?'disabled':''}>${pendingImport.exact?'Відновити відсутнє':'Імпортувати'}</button>
+        <button type="submit" class="primary-button" ${!settingsAvailable&&!newBooks.length&&!newArchives&&!conflictCount&&!pendingImport.shelves?.length&&!Object.keys(pendingImport.catalog||{}).length?'disabled':''}>${pendingImport.exact?'Відновити відсутнє':'Імпортувати'}</button>
     </form>`;
 }
 
@@ -522,7 +555,8 @@ async function commitLibraryImport(form){
         const groups=(row.conflicts||[]).filter(group=>choices.get(`conflict-${index}-${group.id}`)==='file');
         return row.existing&&!groups.length?[]:[{row,groups}];
     });
-    if(!selected.length&&!plan.shelves?.length&&!Object.keys(plan.catalog||{}).length){form.querySelector('[role=status]').textContent='Обрані дані вже є в бібліотеці.';return;}
+    const restoreSettings=plan.settings&&choices.has('settings');
+    if(!restoreSettings&&!selected.length&&!plan.shelves?.length&&!Object.keys(plan.catalog||{}).length){form.querySelector('[role=status]').textContent='Обрані дані вже є в бібліотеці.';return;}
     const status=form.querySelector('[role=status]');
     const button=form.querySelector('[type=submit]');
     plan.running=true;
@@ -562,7 +596,7 @@ async function commitLibraryImport(form){
             status.textContent=`Опрацьовано ${processed} з ${selected.length}.`;
         }
         if(plan.user!==currentUser)return;
-        if(plan.shelves?.length||Object.keys(plan.catalog||{}).length){
+        if(restoreSettings||plan.shelves?.length||Object.keys(plan.catalog||{}).length){
             const ref=db.collection('users').doc(plan.user.uid);
             await db.runTransaction(async transaction=>{
                 const profile=(await transaction.get(ref)).data()||{};
@@ -571,6 +605,11 @@ async function commitLibraryImport(form){
                 const additions=Object.fromEntries(Object.entries(plan.catalog).filter(([id])=>
                     !Object.hasOwn(profile.shelfCatalog||{},id)&&!Object.hasOwn(deviceShelfCatalog,id)));
                 const fields={};
+                if(restoreSettings){
+                    for(const [key,value] of Object.entries(plan.settings)){
+                        if(!Object.hasOwn(profile,key))fields[key]=value;
+                    }
+                }
                 if(Object.keys(additions).length)fields.shelfCatalog=additions;
                 if(missing.length)fields.shelfNames=firebase.firestore.FieldValue.arrayUnion(...missing);
                 if(Object.keys(fields).length)transaction.set(ref,fields,{merge:true});
@@ -583,11 +622,13 @@ async function commitLibraryImport(form){
                 if(!saveDeviceShelves(plan.user)){deviceShelfCatalog=previous;throw error;}
                 refreshShelfViews();
                 plan.localShelves=true;
+                if(restoreSettings)plan.settingsFailed=true;
             });
         }
         const {added,updated,changed}=plan.result;
         status.textContent=`Додано ${added}, оновлено ${updated}.${changed?` Пропущено змінені після перегляду записи або поля: ${changed}.`:''}`;
         if(plan.localShelves)status.textContent+=' Полиці збережено на цьому пристрої.';
+        if(plan.settingsFailed)status.textContent+=' Налаштування профілю не відновлено.';
         plan.done=true;
     }catch(error){
         console.warn(error);
@@ -663,25 +704,20 @@ function readingDatesForCard(book){
 }
 
 function finishedReadingCards(books,year=''){
-    const groups=new Map();
-    for(const book of books){
-        const history=readingHistoryForCard(book);
-        if(!groups.has(history))groups.set(history,[]);
-        groups.get(history).push(book);
-    }
-    return [...groups].flatMap(([history,records])=>{
-        const dates=completionDates(history).filter(date=>!year||date.startsWith(year));
-        if(!dates.length)return year?[]:[{book:records[0],date:''}];
-        if((history.recordCount||1)<=1)return [{book:records[0],date:dates.at(-1)}];
-
-        // Prefer the record whose own completion matches the card before falling back to a saved reread.
-        const primaryByDate=new Map(records.filter(book=>dateValue(book.dateFinished)).map(book=>[book.dateFinished,book]));
-        const reserved=new Set(primaryByDate.values());
-        return dates.map(date=>{
-            const book=primaryByDate.get(date)||records.find(record=>!reserved.has(record)&&completionDates(record).includes(date))||
-                records.find(record=>completionDates(record).includes(date))||records[0];
-            reserved.add(book);
-            return {book,date,sessionLabel:date===history.dateFinished?'Перше читання':'Перечитування'};
+    const allowed=new Set(books.map(book=>book.id));
+    const histories=new Set(books.map(readingHistoryForCard));
+    return [...histories].flatMap(history=>{
+        const entries=datedReadings(history);
+        if(!entries.length){
+            const book=history.records.find(record=>allowed.has(record.id));
+            return year?[]:[{book,date:''}];
+        }
+        const visible=entries.filter(entry=>!year||entry.date.startsWith(year));
+        if(history.recordCount===1)return visible.slice(-1);
+        return visible.flatMap(({date,book,label})=>{
+            const owner=allowed.has(book.id)?book:history.records.find(record=>
+                allowed.has(record.id)&&dateValue(record.dateFinished)===date);
+            return owner?[{book:owner,date,sessionLabel:label}]:[];
         });
     });
 }

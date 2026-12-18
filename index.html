@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=29">
+    <link rel="manifest" href="manifest.json?v=30">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=29">
+    <link rel="stylesheet" href="utilities.css?v=30">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=29">
+    <link rel="stylesheet" href="library.css?v=30">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -152,6 +152,7 @@
                 <button onclick="setLibraryTab('reading')" id="tab_reading" class="pill active" aria-pressed="true">Читаю</button>
                 <button onclick="setLibraryTab('planned')" id="tab_planned" class="pill inactive" aria-pressed="false">Заплановано</button>
                 <button onclick="setLibraryTab('finished')" id="tab_finished" class="pill inactive" aria-pressed="false">Прочитано</button>
+                <button onclick="setLibraryTab('all')" id="tab_all" class="pill inactive" aria-pressed="false">Усі</button>
             </div>
             <details class="library-organization">
                 <summary>Полиці й теги</summary>
@@ -170,6 +171,7 @@
                 </select>
                 <label><input type="checkbox" id="finishedReread" onchange="setFinishedFilters()"> Перечитував</label>
             </div>
+            <button type="button" class="secondary-button" id="resetFilters" hidden onclick="clearLibraryFilters()">Скинути пошук і фільтри</button>
             <div id="myBooksContainer" class="pb-4"></div>
         </div>
 
@@ -219,9 +221,14 @@
             <div class="space-y-2 mb-8">
                 <button onclick="toggleAppTheme()" class="w-full p-4 card flex justify-between items-center"><span class="font-bold text-sm">Тема оформлення</span><span class="text-xl">🌓</span></button>
                 <button type="button" onclick="openLibraryTrash()" class="w-full p-4 card text-left font-bold text-sm">Кошик <span id="trashCount" class="text-muted"></span></button>
-                <p id="librarySync" class="text-muted text-sm" role="status"></p>
+                <section class="card p-4 text-sm">
+                    <h3 class="font-bold">Стан бібліотеки</h3>
+                    <p id="libraryCounts"></p>
+                    <p id="librarySync" class="text-muted text-sm" role="status"></p>
+                    <div id="dailyCopies"></div>
+                </section>
                 <button onclick="exportLibrary()" class="w-full p-4 card text-left font-bold text-sm text-primary-600">Завантажити резервну копію JSON</button>
-                <p class="text-muted text-xs">Копія містить записи, дати, нотатки, цитати, полиці й кошик. Файли EPUB зберігаються на пристрої.</p>
+                <p class="text-muted text-xs">Копія містить записи, дати, нотатки, цитати, полиці, кошик, ціль і налаштування порад. Файли EPUB зберігаються на пристрої.</p>
                 <button type="button" onclick="openLibraryTools('duplicates')" class="w-full p-4 card text-left font-bold text-sm">Повторні записи</button>
                 <button onclick="importLibrary(true)" class="w-full p-4 card text-left font-bold text-sm">Відновити копію ЧитайКо</button>
                 <button onclick="importLibrary()" class="w-full p-4 card text-left font-bold text-sm text-blue-600">Імпортувати та об’єднати книги</button>
@@ -331,8 +338,9 @@
         async function loadChartJS(){await loadScript('https://cdn.jsdelivr.net/npm/chart.js');}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=29"></script>
-    <script defer src="reading-tools.js?v=29"></script>
-    <script defer src="app.js?v=29"></script>
+    <script defer src="book-tools.js?v=30"></script>
+    <script defer src="reading-tools.js?v=30"></script>
+    <script defer src="library-storage.js?v=30"></script>
+    <script defer src="app.js?v=30"></script>
 </body>
 </html>
