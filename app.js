@@ -1574,13 +1574,7 @@ function setLibraryTab(tab){
         button.setAttribute('aria-pressed',String(selected));
     }
     render();
-    if(changed){
-        const tabs=document.getElementById('libraryTabs');
-        const active=document.getElementById('tab_'+tab);
-        const offset=active.getBoundingClientRect().left-tabs.getBoundingClientRect().left;
-        tabs.scrollBy({left:offset+(active.offsetWidth-tabs.clientWidth)/2,behavior:reducedMotion.matches?'instant':'smooth'});
-        animateLibraryChange();
-    }
+    if(changed)animateLibraryChange();
 }
 
 function renderBookCard(book,completion){
