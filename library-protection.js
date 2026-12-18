@@ -1,6 +1,6 @@
 // Compare only confirmed snapshots. Never write recovery data into the live
 // collection without a preview and a separate user action.
-const trackedFields=['title','author','image','customCover','seriesName','seriesNumber','genre','language','status','rating','dateStarted','dateFinished','rereads','activeReread','review','highlights','shelves','shelfIds','tags','favorite','deletedAt'];
+const trackedFields=['title','author','image','customCover','seriesName','seriesNumber','genre','language','status','rating','dateStarted','dateFinished','rereads','activeReread','review','journal','highlights','shelves','shelfIds','tags','favorite','deletedAt'];
 let protectionQueue=Promise.resolve();
 const revisionKey=(uid,id)=>'history34:'+encodeURIComponent(uid)+':'+encodeURIComponent(id);
 const missingKey=uid=>'missing34:'+uid;
@@ -18,6 +18,11 @@ function protectSnapshot(user,records){
     const output=document.getElementById('integrityState');
     protectionQueue=protectionQueue.then(async()=>{
         const previous=await localforage.getItem(key)||[];
+        const marker='cacheVersion:'+user.uid;
+        if(await localforage.getItem(marker)!==37){
+            if(previous.length)await localforage.setItem('previousVersion37:'+user.uid,previous);
+            await localforage.setItem(marker,37);
+        }
         const current=new Map(records.map(book=>[book.id,book]));
         if(current.size!==records.length||!Array.isArray(previous))throw Error('Invalid cache');
         const lost=new Map((await localforage.getItem(missingKey(user.uid))||[]).map(book=>[book.id,book]));
@@ -78,7 +83,7 @@ async function showRevisions(holder,book){
             const title=document.createElement('summary');
             title.textContent=new Date(time).toLocaleString('uk-UA')+' · '+(data.title||'Без назви');
             const body=document.createElement('p');
-            body.textContent=[importSummary('history',data),data.review,...(data.highlights||[]).map(q=>q?.text)].filter(Boolean).join('\n');
+            body.textContent=[importSummary('history',data),data.review,journalSummary(data),...(data.highlights||[]).map(q=>q?.text)].filter(Boolean).join('\n');
             item.append(title,body);
             const choose=document.createElement('button');
             choose.type='button';
@@ -89,7 +94,7 @@ async function showRevisions(holder,book){
                 const latest=libraryBook(book.id);
                 if(!libraryReady||pendingImport?.running){alert('Дочекайтеся синхронізації.');return;}
                 const plan=createRestorePlan([{...latest,...data}],user);
-                if(!plan.rows[0].conflicts.length){alert('Дати, нотатки й цитати вже збігаються.');return;}
+                if(!plan.rows[0].conflicts.length){alert('Дати, нотатки, цитати й щоденник уже збігаються.');return;}
                 closeAllSheets();
                 pendingImport=plan;
                 renderImportPlan();
@@ -111,6 +116,7 @@ function recoveryFields(current,data){
         const before=Object.fromEntries(fields.map(k=>[k,current[k]]));
         conflicts.push({id,label,fields,before,after:changes,changes});
     }
+    if(data.journal)offer('journal','Щоденник',{journal:{...current.journal,...data.journal}});
     if(typeof data.review==='string'&&data.review.trim())offer('notes','Нотатка',{review:data.review});
     if(dateValue(data.dateStarted)||dateValue(data.dateFinished)){
         const dateStarted=dateValue(data.dateStarted)||current.dateStarted||null;
@@ -224,16 +230,17 @@ async function listCloudCopies(){
             const button=document.createElement('button');
             button.className='secondary-button';
             button.textContent='Порівняти · '+formatReadingDate(doc.id)+' · '+doc.data().count+' зап.';
-            button.onclick=async()=>{
+            const compare=async single=>{
                 if(user!==currentUser)return;
                 button.disabled=true;
                 try{
                     const file=await readCloudFile(doc.ref,doc.data());
-                    if(user===currentUser)recoveryPreview(file);
+                    if(user===currentUser)single?chooseBackupBook(file):recoveryPreview(file);
                 }catch{if(user===currentUser)alert('Не вдалося перевірити копію. Змін немає.');}
                 finally{button.disabled=false;}
             };
-            holder.append(button);
+            button.onclick=()=>compare(false);
+            holder.append(button,lifeButton('Одна книга · '+formatReadingDate(doc.id),()=>compare(true)));
         }
     }catch{if(user===currentUser)holder.textContent='Не вдалося прочитати хмарні копії. Перевірте доступ і мережу.';}
 }

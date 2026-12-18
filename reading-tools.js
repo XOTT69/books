@@ -100,6 +100,7 @@ function renderReadingCalendar(){
 }
 
 function refreshReadingTools(){
+    if(libraryToolsView.mode==='life')return true;
     if(libraryToolsView.mode==='bulk')return true;
     if(libraryToolsView.mode==='calendar'){
         document.getElementById('libraryToolsTitle').textContent='Календар читання';
@@ -397,6 +398,9 @@ function validBackupBook(raw){
     for(const field of ['highlights','rereads','tags','shelves','shelfIds','identifiers']){
         if(raw[field]!=null&&!Array.isArray(raw[field]))return false;
     }
+    if(raw.journal!=null&&(typeof raw.journal!=='object'||Array.isArray(raw.journal)||
+        Object.entries(raw.journal).some(([date,entry])=>(!dateValue(date)&&date!=='undated'&&date!=='current')||
+            !entry||typeof entry!=='object'||Array.isArray(entry)||Object.values(entry).some(v=>typeof v!=='string'))))return false;
     if(raw.highlights?.some(entry=>typeof entry?.text!=='string'))return false;
     if(raw.activeReread&&(!/^[\w-]+$/.test(raw.activeReread.id)||!dateValue(raw.activeReread.started)))return false;
     return ['dateStarted','dateFinished'].every(key=>!raw[key]||dateValue(raw[key]));
@@ -467,6 +471,7 @@ function importLibrary(exact=false){
 }
 
 function importSummary(group,data){
+    if(group==='journal')return journalSummary(data)||'Записів немає';
     if(group==='restore')return data.deletedAt?'У кошику':'У бібліотеці';
     if(group==='history'){
         return [importSummary('dates',data),...rereads(data).map(entry=>[formatReadingDate(entry.started),formatReadingDate(entry.finished)].filter(Boolean).join(' — '))].join(' · ');
@@ -838,6 +843,7 @@ function cleanRecommendationPreferences(raw){
 }
 
 function resetReadingTools(){
+    setupTastes();
     similarId='';
     document.getElementById('similarContext').replaceChildren();
     document.getElementById('similarContext').hidden=true;
@@ -1010,13 +1016,15 @@ function recommendationQueries(category,language){
         return queries;
     });
     const maxQueries=Math.max(...perGenre.map(queries=>queries.length));
-    return Array.from({length:maxQueries},(_,index)=>perGenre.map(queries=>queries[index]).filter(Boolean)).flat();
+    const base=Array.from({length:maxQueries},(_,index)=>perGenre.map(queries=>queries[index]).filter(Boolean)).flat();
+    return category==='auto'?[...tasteQueries(languages),...base]:base;
 }
 
 function loadRealRecommendations(category='auto'){
-    const seed=category==='similar'?libraryBook(similarId):null;
+    const seed=category==='similar'?(libraryBook(similarId)||similarCandidate):null;
     if(!seed){
         similarId='';
+        similarCandidate=null;
         if(!['auto','releases'].includes(category)&&!recommendationPreferences.genres.includes(category))category='auto';
     }
     const context=document.getElementById('similarContext');
@@ -1034,7 +1042,7 @@ function loadRealRecommendations(category='auto'){
     const profileKey=category==='auto'?myLibrary.filter(book=>book.favorite||book.rating>=4)
         .map(book=>[book.id,book.favorite,book.rating,book.author,book.genre]):null;
     const related=seed?similarQueries(seed,language):null;
-    const key=JSON.stringify([category,language,category==='auto'?genres:releases,seed?.id,related,profileKey]);
+    const key=JSON.stringify([category,language,category==='auto'?genres:releases,seed?.id,seed?.title,related,profileKey,tastes]);
     renderRecommendationControls(category);
     if(recommendationFeed?.key===key)return;
     recommendationFeed?.controller.abort();
@@ -1141,7 +1149,14 @@ function makeRecommendationCard(book,key,category,reason=''){
     dismiss.textContent='Не цікавить';
     dismiss.setAttribute('aria-label','Не цікавить: '+book.title);
     dismiss.addEventListener('click',()=>dismissRecommendation(key,card));
-    card.append(open,dismiss);
+    const actions=lifeNode('div',null,'life-row');
+    actions.append(lifeButton('Хочу подібне',()=>{
+        similarId='';
+        similarCandidate=book;
+        loadRealRecommendations('similar');
+        document.getElementById('similarContext').scrollIntoView({block:'center'});
+    },'recommendation-dismiss'),dismiss);
+    card.append(open,actions);
     return card;
 }
 
@@ -1233,6 +1248,8 @@ async function fetchMoreRecommendations(){
                 if(result.status==='rejected'){feed.failedQueries.push(query);return;}
                 if(result.value.hasMore&&(query.page||1)<4)feed.queries.push({...query,page:(query.page||1)+1});
                 for(const book of result.value.books){
+                    if(feed.seed&&bookWorkKey(feed.seed)===bookWorkKey(book))continue;
+                    if(feed.category==='auto'&&tasteReason(book)===null)continue;
                     if(query.relatedAuthor&&authorIdentity(book.author)!==authorIdentity(query.relatedAuthor))continue;
                     const key=recommendationKey(book.title,book.author);
                     if(!languages.includes(book.language)||existing(bookWorkKey(book),bookIsbns(book),book.googleId)||feed.seen.has(key)||dismissedRecommendations.has(key))continue;
@@ -1254,7 +1271,7 @@ async function fetchMoreRecommendations(){
             if(owned(bookWorkKey(book),ids,book.googleId)||ids.some(id=>feed.seenIsbns.has(id)))return [];
             for(const id of ids)feed.seenIsbns.add(id);
             feed.seen.add(key);
-            return makeRecommendationCard(book,key,feed.category,personal.get(book)?.reason);
+            return makeRecommendationCard(book,key,feed.category,[personal.get(book)?.reason,feed.category==='auto'&&tasteReason(book)].filter(Boolean).join(' · '));
         });
         list.append(...cards);
         renderRecommendationPager(feed,cards.length);

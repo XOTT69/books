@@ -80,9 +80,17 @@ function dailyBackupKey(uid,date){
 async function showDailyCopies(user){
     const holder=document.getElementById('dailyCopies');
     const prefix=dailyBackupKey(user.uid,'');
-    const keys=(await localforage.keys()).filter(key=>key.startsWith(prefix)).sort().reverse();
+    const available=await localforage.keys();
     if(user!==currentUser)return;
+    const keys=available.filter(key=>key.startsWith(prefix)).sort().reverse();
     holder.replaceChildren();
+    const single=(key,label)=>lifeButton(label,async()=>{
+        const file=await localforage.getItem(key).catch(()=>null);
+        if(user===currentUser)chooseBackupBook(file);
+    });
+    for(const key of [updateCopyKey(user.uid),'previousVersion37:'+user.uid]){
+        if(available.includes(key))holder.append(single(key,key.startsWith('preUpdate')?'Одна книга до оновлення':'Одна книга з попередньої версії'));
+    }
     if(!keys.length)return;
     const details=document.createElement('details');
     const summary=document.createElement('summary');
@@ -99,7 +107,7 @@ async function showDailyCopies(user){
             if(file)downloadBackup(file,date);
             else alert('Не вдалося прочитати копію.');
         };
-        details.append(button);
+        details.append(button,single(key,'Одна книга · '+formatReadingDate(date)));
     }
     holder.append(details);
 }

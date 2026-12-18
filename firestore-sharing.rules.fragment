@@ -1,0 +1,35 @@
+// Add inside /databases/{database}/documents, preserving all existing matches.
+// A random 192-bit document ID is the single-use invitation. No public reads.
+match /readingPairs/{code} {
+  function signed() { return request.auth != null; }
+  function member(pair) {
+    return signed() && (pair.owner == request.auth.uid || pair.guest == request.auth.uid);
+  }
+  allow get, list: if request.auth != null &&
+    (resource.data.owner == request.auth.uid || resource.data.guest == request.auth.uid);
+  allow create: if signed() && code.matches('[a-f0-9]{48}')
+    && request.resource.data.keys().hasOnly(['owner','guest','name','closed','created'])
+    && request.resource.data.owner == request.auth.uid && request.resource.data.guest == null
+    && request.resource.data.closed == false && request.resource.data.created == request.time
+    && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 32;
+  allow update: if signed() && !resource.data.closed && (
+    (resource.data.guest == null && resource.data.owner != request.auth.uid
+      && request.time < resource.data.created + duration.value(24,'h')
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guest'])
+      && request.resource.data.guest == request.auth.uid)
+    || (member(resource.data) && request.resource.data.closed == true
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closed'])));
+  match /items/{itemId} {
+    function active() {
+      let pair = get(/databases/$(database)/documents/readingPairs/$(code)).data;
+      return member(pair) && !pair.closed && pair.guest != null;
+    }
+    allow read: if active();
+    allow create: if active() && request.resource.data.keys().hasOnly(['sender','title','author','kind','created'])
+      && request.resource.data.sender == request.auth.uid && request.resource.data.created == request.time
+      && request.resource.data.kind in ['book','pick']
+      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 500
+      && request.resource.data.author is string && request.resource.data.author.size() <= 300;
+    allow delete: if active() && resource.data.sender == request.auth.uid;
+  }
+}

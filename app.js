@@ -383,7 +383,7 @@ function switchTab(tab,direction=0){
 
 function enableTabSwipe(screen){
     let gesture;
-    const excluded='input, textarea, select, [contenteditable], #libraryTabs, #recTabs, canvas, .book-reorder-handle';
+    const excluded='input, textarea, select, [contenteditable], #libraryTabs, #recTabs, canvas, .book-reorder-handle, .move-book';
     screen.addEventListener('touchstart',event=>{
         gesture=null;
         if(event.touches.length!==1||document.body.classList.contains('modal-open'))return;
@@ -441,13 +441,13 @@ function animateLibraryChange(){
 function setViewMode(mode){
     if(viewMode===mode)return;
     viewMode=mode;
-    localStorage.setItem('viewMode',mode);
+    try{localStorage.setItem('viewMode',mode);}catch{}
     updateViewButtons();
     render();
     animateLibraryChange();
 }
 function updateViewButtons(){
-    for(const mode of ['list','grid'])document.getElementById('view_'+mode).setAttribute('aria-pressed',String(viewMode===mode));
+    for(const mode of ['list','grid','case'])document.getElementById('view_'+mode).setAttribute('aria-pressed',String(viewMode===mode));
 }
 
 // ===== GOAL =====
@@ -514,6 +514,8 @@ async function refreshApp(button){
     }
     button.disabled=true;
     try{
+        try{await updateCheckpoint(currentUser);}
+        catch{alert('Оновлення зупинено. Перевірте синхронізацію, вільне місце й резервну копію.');return;}
         if('serviceWorker' in navigator){
             const registration=await navigator.serviceWorker.register('./sw.js');
             await registration.update();
@@ -549,7 +551,7 @@ auth.onAuthStateChanged(user=>{
     document.getElementById('retrySync').hidden=true;
     lastDailyKey=null;
     document.getElementById('missingNotice').hidden=true;
-    for(const id of ['integrityState','dailyCopies','libraryCounts','myBooksContainer','detailsContent','quickResume']){
+    for(const id of ['integrityState','dailyCopies','libraryCounts','myBooksContainer','detailsContent','libraryToolsContent','libraryToolsTitle','quickResume']){
         document.getElementById(id)?.replaceChildren();
     }
     booksMarkup=undefined;
@@ -916,6 +918,7 @@ function showBookDetails(bookData,isNew=false,completionDate){
         bindReviewEditor(lb);
         const guide=details.querySelector('.series-guide');
         seriesPanel(lb,guide);
+        guide.after(bookLifeActions(lb,showDate));
         if(lb.genre||(lb.author&&lb.author!=='Невідомий')){
             const more=document.createElement('button');
             more.className='similar-link';
@@ -1061,10 +1064,10 @@ function statusChanges(book,status,date,sessionId){
     if(status==='finished'&&book.activeReread){
         const started=dateValue(book.activeReread.started);
         const entry={started:started||null,finished:started>date?started:date};
-        return {status,rereads:[...(Array.isArray(book.rereads)?book.rereads:[]),entry],activeReread:null};
+        return {...finishJournal(book,entry.finished),status,rereads:[...(Array.isArray(book.rereads)?book.rereads:[]),entry],activeReread:null};
     }
     if(book.activeReread)return;
-    if(status==='finished')return {status,pagesRead:book.pagesTotal||book.pagesRead||0,dateFinished:book.dateFinished||date};
+    if(status==='finished')return {...finishJournal(book,book.dateFinished||date),status,pagesRead:book.pagesTotal||book.pagesRead||0,dateFinished:book.dateFinished||date};
     if(status==='reading')return {status,dateStarted:book.dateStarted||date};
     return {status};
 }
@@ -1135,6 +1138,8 @@ async function changeStatusFromDetails(id,status){
         let changes;
         if(navigator.onLine===false&&book&&!isCompleted(book)&&!book.dateFinished){
             changes=statusChanges(book,status,date,sessionId);
+            // Offline changes must not submit a stale copy of the whole diary.
+            if(changes)delete changes.journal;
             if(changes)updateBookInFirestore(id,changes).catch(showWriteError);
         }else{
             changes=await changeBook(id,latest=>statusChanges(latest,status,date,sessionId));
@@ -1264,7 +1269,13 @@ async function saveManualDate(id,field,input){
             if((latest[field]||null)!==(book[field]||null))throw new Error('Date changed');
             const edited={...latest,[field]:value};
             if(edited.dateStarted&&edited.dateFinished&&edited.dateStarted>edited.dateFinished)throw new Error('Invalid range');
-            return {[field]:value};
+            const changes={[field]:value};
+            const old=latest.dateFinished;
+            if(field==='dateFinished'&&old&&value&&old!==value&&latest.journal?.[old]&&!latest.journal[value]){
+                changes.journal={...latest.journal,[value]:latest.journal[old]};
+                delete changes.journal[old];
+            }
+            return changes;
         });
         input.dataset.original=value||'';
     }catch(error){
@@ -1636,6 +1647,7 @@ function render(){
             <p>${q||filtered?'Спробуйте інший запит або змініть фільтри.':tips[currentLibraryTab]}</p></div>`);
         return;
     }
+    if(viewMode==='case')return renderCase(container,currentLibraryTab==='finished'?list:list.map(book=>({book})));
     const classes=`book-collection ${viewMode==='grid'?'book-grid':''}`;
     if(librarySort&&(currentLibraryTab!=='finished'||librarySort!=='completion')){
         const entries=currentLibraryTab==='finished'?list:list.map(book=>({book}));
