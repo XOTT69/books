@@ -79,6 +79,7 @@ async function verify(browser,device,url){
             loginFixture({uid:'fixture'});
             return [...store];
         });
+        await require('./life.cjs')(page);
         const download=page.waitForEvent('download');
         await page.evaluate(()=>exportLibrary());
         const file=await download;

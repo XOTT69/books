@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=36">
+    <link rel="manifest" href="manifest.json?v=37">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=36">
+    <link rel="stylesheet" href="utilities.css?v=37">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=36">
+    <link rel="stylesheet" href="library.css?v=37">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -141,12 +141,17 @@
                 <div><p class="brand-name">ЧитайКо</p><h1>Бібліотека</h1></div>
                 <button onclick="openBookSearch()" class="primary-button"><span aria-hidden="true">＋</span> Додати книгу</button>
             </header>
+            <div class="life-row life-nav">
+                <button onclick="openDay()">☼ Мій день</button>
+                <button onclick="sharedShelf()">♡ Разом</button>
+            </div>
             <div id="quickResume" class="hidden"></div>
             <section id="rereadReminders" class="card-elevated reminder-list" hidden></section>
             <div class="library-tools">
                 <input type="search" id="librarySearchInput" enterkeyhint="search" aria-label="Пошук книг, серій, тегів, ISBN, нотаток і цитат" placeholder="У бібліотеці…" class="search-box" oninput="filterLibrary(this.value)">
                 <div class="view-switch" aria-label="Вигляд бібліотеки">
                     <button onclick="setViewMode('list')" id="view_list" aria-label="Список" aria-pressed="true">☰</button>
+                    <button onclick="setViewMode('case')" id="view_case" aria-label="Книжкова шафа" aria-pressed="false">▥</button>
                     <button onclick="setViewMode('grid')" id="view_grid" aria-label="Обкладинки" aria-pressed="false">⊞</button>
                 </div>
             </div>
@@ -198,6 +203,7 @@
                 </select></label>
                 <button type="button" class="secondary-button" onclick="openLibraryTools('recommendation-settings')">Мої жанри</button>
             </div>
+            <details class="taste card"><summary>Сюжети й настрій</summary><form id="tasteForm" class="life-stack"></form></details>
             <div class="recommendation-tabs" id="recTabs" role="group" aria-label="Жанри рекомендацій"></div>
             <p id="portalGenreSummary" class="portal-genre-summary" hidden>Історії, у яких героїня потрапляє в інший світ або час.</p>
             <div id="similarContext" hidden></div>
@@ -271,6 +277,7 @@
                         <div id="cloudCopies"></div>
                     </details>
                 </section>
+                <button onclick="excelLibrary(this)" class="secondary-button">Завантажити таблицю Excel</button>
                 <button onclick="exportLibrary()" class="w-full p-4 card text-left font-bold text-sm text-primary-600">Завантажити резервну копію JSON</button>
                 <p class="text-muted text-xs">Копія містить записи, дати, нотатки, цитати, полиці, кошик, ціль і налаштування порад. Файли EPUB зберігаються на пристрої.</p>
                 <button type="button" onclick="openLibraryTools('duplicates')" class="w-full p-4 card text-left font-bold text-sm">Повторні записи</button>
@@ -413,13 +420,16 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=36"></script>
-    <script defer src="reading-tools.js?v=36"></script>
-    <script defer src="library-storage.js?v=36"></script>
-    <script defer src="library-insights.js?v=36"></script>
-    <script defer src="library-extras.js?v=36"></script>
-    <script defer src="library-protection.js?v=36"></script>
-    <script defer src="catalog.js?v=36"></script>
-    <script defer src="app.js?v=36"></script>
+    <script defer src="book-tools.js?v=37"></script>
+    <script defer src="reading-tools.js?v=37"></script>
+    <script defer src="library-storage.js?v=37"></script>
+    <script defer src="library-insights.js?v=37"></script>
+    <script defer src="library-extras.js?v=37"></script>
+    <script defer src="library-protection.js?v=37"></script>
+    <script defer src="catalog.js?v=37"></script>
+    <script defer src="reading-life.js?v=37"></script>
+    <script defer src="sharing.js?v=37"></script>
+    <script defer src="safe-export.js?v=37"></script>
+    <script defer src="app.js?v=37"></script>
 </body>
 </html>

@@ -292,7 +292,7 @@ function enableBookLongPress(container){
         if(!event.isPrimary||event.button!==0||event.pointerType==='mouse')return;
         const button=event.target.closest('.book-card-main');
         const card=button?.closest('[data-id]');
-        if(!card?.querySelector('.book-actions-trigger'))return;
+        if(!card||(!card.closest('.case-rail')&&!card.querySelector('.book-actions-trigger')))return;
         const timer=setTimeout(()=>{
             if(!card.isConnected||document.body.classList.contains('modal-open'))return;
             openedButton=button;
