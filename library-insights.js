@@ -40,6 +40,7 @@ function calculateStats(){
         button.onclick=()=>openStatsCalendar(button.dataset.month);
         return button;
     }));
+    renderYearReview(year);
     renderNotebook();
 }
 
@@ -57,6 +58,7 @@ function resetInsights(){
     document.getElementById('notebookKind').value='';
     document.getElementById('notebookResults').replaceChildren();
     document.getElementById('statsChart').replaceChildren();
+    document.getElementById('yearReview').replaceChildren();
     for(const id of ['statTime','statPages','statBooks','yearUniqueBooks','yearCompletions','yearRereads']){
         document.getElementById(id).textContent='0';
     }
@@ -104,4 +106,115 @@ function renderNotebook(limit=20){
         more.onclick=()=>renderNotebook(limit+20);
         holder.append(more);
     }
+}
+
+function yearSummary(year){
+    const books=readingWorks.filter(work=>completionDates(work).some(date=>date.startsWith(year)));
+    const previous=String(Number(year)-1);
+    const previousTotal=readingWorks.flatMap(completionDates).filter(date=>date.startsWith(previous)).length;
+    const completed=books.flatMap(completionDates).filter(date=>date.startsWith(year));
+    const repeats=books.flatMap(rereads).filter(entry=>entry.finished.startsWith(year)).length;
+    const days=new Set(completed);
+    for(const record of myLibrary){
+        for(const day of [record.dateStarted,record.activeReread?.started,...rereads(record).map(r=>r.started)]){
+            if(dateValue(day).startsWith(year))days.add(day);
+        }
+    }
+    function leaders(field){
+        const votes=new Map();
+        for(const book of books){
+            const name=book[field];
+            if(!name||name==='Невідомий')continue;
+            const key=labelKey(name);
+            const entry=votes.get(key)||{name,count:0,stars:0};
+            entry.count++;
+            entry.stars+=Math.max(0,...(book.records||[book]).filter(b=>completionDates(b).some(date=>date.startsWith(year))).map(b=>Number(b.rating)||0));
+            votes.set(key,entry);
+        }
+        return [...votes.values()].sort((a,b)=>b.count-a.count||b.stars-a.stars).slice(0,3);
+    }
+    return {year,unique:books.length,total:completed.length,repeats,days,previous,previousTotal,authors:leaders('author'),genres:leaders('genre')};
+}
+
+function renderYearReview(year){
+    const summary=yearSummary(year);
+    const box=document.getElementById('yearReview');
+    box.replaceChildren();
+    const heading=document.createElement('h4');
+    heading.textContent='Мій читацький рік';
+    const compare=document.createElement('p');
+    compare.textContent='Завершення · '+year+' — '+summary.total+'   /   '+summary.previous+' — '+summary.previousTotal;
+    box.append(heading,compare);
+    for(const [title,items] of [['Найчастіше читані автори',summary.authors],['Улюблені жанри',summary.genres]]){
+        if(!items.length)continue;
+        const label=document.createElement('strong');
+        label.textContent=title;
+        box.append(label);
+        for(const item of items){
+            const row=document.createElement('p');
+            row.textContent=item.name+' · '+item.count;
+            box.append(row);
+        }
+    }
+    const activity=document.createElement('details');
+    const toggle=document.createElement('summary');
+    toggle.textContent='Дні початку й завершення · '+summary.days.size;
+    activity.append(toggle);
+    activity.ontoggle=()=>{
+        if(!activity.open||activity.childElementCount>1)return;
+        for(let i=1;i<=12;i++){
+            const mm=String(i).padStart(2,'0');
+            const days=new Date(Date.UTC(Number(year),i,0)).getUTCDate();
+            const month=document.createElement('div');
+            month.className='activity-month';
+            const name=document.createElement('span');
+            name.textContent=monthName(mm);
+            month.append(name);
+            for(let j=1;j<=days;j++){
+                const date=year+'-'+mm+'-'+String(j).padStart(2,'0');
+                const day=document.createElement('span');
+                day.textContent=j;
+                day.classList.toggle('active',summary.days.has(date));
+                day.setAttribute('aria-label',formatReadingDate(date)+(summary.days.has(date)?' · запис':''));
+                month.append(day);
+            }
+            activity.append(month);
+        }
+    };
+    const exportButton=document.createElement('button');
+    exportButton.className='secondary-button';
+    exportButton.textContent='Завантажити для Stories · PNG';
+    exportButton.onclick=()=>storyCanvas(summary).toBlob(blob=>{
+        if(blob)downloadFile(blob,'Chytayko-'+year+'.png');
+    });
+    box.append(activity,exportButton);
+}
+function storyCanvas(summary){
+    const canvas=document.createElement('canvas');
+    canvas.width=1080;canvas.height=1920;
+    const ctx=canvas.getContext('2d');
+    const style=getComputedStyle(document.body);
+    const color=key=>style.getPropertyValue('--'+key).trim();
+    const gradient=ctx.createLinearGradient(0,0,980,1920);
+    gradient.addColorStop(0,color('paper'));gradient.addColorStop(1,color('soft'));
+    ctx.fillStyle=gradient;ctx.fillRect(0,0,1080,1920);
+    ctx.textAlign='center';
+    function line(text,y,size,accent=false){
+        ctx.fillStyle=color(accent?'accent':'ink');
+        ctx.font='600 '+size+'px Georgia, serif';
+        let value=String(text);
+        while(value.length>2&&ctx.measureText(value).width>884)value=value.slice(0,-2)+'…';
+        ctx.fillText(value,540,y);
+    }
+    line('ЧитайКо',230,51,true);
+    line('Мій рік у книгах',420,92);
+    line(summary.year,645,210,true);
+    ctx.fillStyle=color('paper');
+    ctx.beginPath();ctx.roundRect(82,750,916,590,62);ctx.fill();
+    line(summary.total,990,190,true);
+    line('завершених читань',1075,58);
+    line('Книги  '+summary.unique+'     ·     Перечитування  '+summary.repeats,1235,39,true);
+    if(summary.authors.length){line('Найчастіше читали',1510,43,true);line(summary.authors[0].name,1615,66);}
+    line('✦',1740,52,true);
+    return canvas;
 }

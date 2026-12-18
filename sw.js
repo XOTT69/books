@@ -1,18 +1,20 @@
-const CACHE_NAME = 'chitayko-v33';
+const CACHE_NAME = 'chitayko-v34';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html', ROOT).href;
 const STATIC_ASSETS = [
     './',
     'index.html',
-    'book-tools.js?v=33',
-    'reading-tools.js?v=33',
-    'library-storage.js?v=33',
-    'library-insights.js?v=33',
-    'catalog.js?v=33',
-    'app.js?v=33',
-    'library.css?v=33',
-    'utilities.css?v=33',
-    'manifest.json?v=33',
+    'book-tools.js?v=34',
+    'reading-tools.js?v=34',
+    'library-storage.js?v=34',
+    'library-insights.js?v=34',
+    'library-extras.js?v=34',
+    'library-protection.js?v=34',
+    'catalog.js?v=34',
+    'app.js?v=34',
+    'library.css?v=34',
+    'utilities.css?v=34',
+    'manifest.json?v=34',
     'icon-192.png'
 ].map(path => new URL(path, ROOT).href);
 const DEPENDENCIES = [
@@ -56,7 +58,9 @@ self.addEventListener('fetch', event => {
     if (request.mode === 'navigate' && request.url.startsWith(ROOT)) {
         event.respondWith((async () => {
             try {
-                return await fetch(request);
+                const response=await fetch(request);
+                if(response.status<500)return response;
+                return (await caches.open(CACHE_NAME)).match(SHELL).then(cached=>cached||response);
             } catch {
                 return (await caches.open(CACHE_NAME)).match(SHELL);
             }

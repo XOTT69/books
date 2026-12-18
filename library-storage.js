@@ -107,6 +107,7 @@ async function showDailyCopies(user){
 // Preserve the first confirmed snapshot of each active day before edits.
 let lastDailyKey;
 function saveDailyCopy(){
+    saveCloudCopy();
     if(pendingImport?.running)return;
     if(!libraryReady||(!shelvesReady&&!profileUnavailable)||!currentUser||!allBookRecords.length)return;
     const user=currentUser;

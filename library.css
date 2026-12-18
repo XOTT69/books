@@ -595,7 +595,7 @@ body.dark .tool-danger { color: #f7a39b; }
 .recommendation-settings { display: grid; gap: .8rem; }
 .recommendation-settings > div {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%,10.65rem), 1fr));
     gap: .4rem;
 }
 .recommendation-settings label, .import-plan .duplicate-choice {
@@ -680,3 +680,100 @@ body.compact-keyboard #searchSheet .catalog-head { padding-top: .55rem; margin-i
 body.compact-keyboard #searchSheet .catalog-search-field { margin-right: 3.25rem; }
 body.compact-keyboard #searchSheet .catalog-actions { display: none; }
 body.compact-keyboard #searchSheet #catalogStatus { margin-top: .2rem; }
+
+/* Dynamic type, long translated titles and user-provided labels. */
+:is(.bottom-sheet,.app-shell) :is(h1,h2,h3,h4,p,button,label,legend,summary,small,dt,dd,blockquote,.book-label,.book-meta,.book-card-info,.tool-section,.tool-list,.tool-action,.calendar-book,.series-caption,.history-entry,.reading-search-match,.import-values) {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+:is(.bottom-sheet,.app-shell) :is(input,select,textarea,fieldset) { min-width: 0; max-width: 100%; }
+:is(.sheet-header,.library-header,.year-stats-heading,.tool-action,.history-entry,.tool-form,.history-actions,.book-actions,.book-meta,.recommendation-heading) { gap: .55rem; }
+.sheet-header h2, .detail-cover h3, #libraryToolsTitle { text-wrap: pretty; }
+.sheet-header > button,.details-toolbar button,.detail-cover > img { flex-shrink: 0; }
+.book-label, .tool-action, .library-filters button, .history-actions button { max-width: 100%; white-space: normal; }
+.tool-form input { flex: 1 1 9rem; }
+.tool-form { flex-wrap: wrap; }
+#libraryTabs .pill { white-space: normal; line-height: 1.25; }
+#detailsContent .detail-cover > img { width: min(27%, 7rem); height: auto; align-self: start; aspect-ratio: 2/3; }
+.book-card-main img, .detail-cover img { box-shadow: 0 2px 3px #43263917, 0 8px 18px #43263918; }
+body[data-density=small] .book-card { padding: .65rem; }
+body[data-density=small] .book-card:not(.book-card-grid) .book-card-main img { width: 3rem; }
+body[data-density=small] .book-card-info strong { font-size: 1rem; }
+body[data-density=large] .book-card:not(.book-card-grid) .book-card-main img { width: min(29%,6.3rem); }
+body[data-density=large] .book-card-info strong { font-size: 1.35rem; }
+body[data-density=large] .book-grid { grid-template-columns: repeat(auto-fill,minmax(min(11rem,100%),1fr)); }
+body[data-accent=lilac] { --accent: #705187; --soft: #efe8fa; --button-fill: #e6d6f6; --button-ink: #502f67; }
+body[data-accent=sage] { --accent: #386451; --soft: #e4f1ea; --button-fill: #cce7d9; --button-ink: #244c3c; }
+body[data-accent=sky] { --accent: #395d83; --soft: #e6eff9; --button-fill: #d1e5f7; --button-ink: #254362; }
+body.dark[data-accent=lilac] { --accent: #dfc1fa; --soft: #44374d; }
+body.dark[data-accent=sage] { --accent: #b1dec8; --soft: #30483e; }
+body.dark[data-accent=sky] { --accent: #b5d8ff; --soft: #303e4f; }
+body[data-accent] { --accent-text: var(--accent); --highlight: var(--accent); }
+@supports (backdrop-filter: blur(12px)) {
+    body.app-open .nav-bar { background: color-mix(in srgb,var(--paper) 88%,transparent); backdrop-filter: blur(14px) saturate(130%); }
+}
+@media (prefers-reduced-transparency: reduce) { body.app-open .nav-bar { backdrop-filter:none; background:var(--paper); } }
+@keyframes cover-arrive { from { opacity: .76; transform: translateY(6px) scale(.965); } }
+@media (prefers-reduced-motion:no-preference) { #detailsSheet.open .detail-cover img { animation: cover-arrive .32s var(--ease-out); } }
+.preferences34, .series-guide:not(:empty), .cloud-panel[open], .bulk-editor, .revision-list[open] > div, #cloudCopies { display:grid; gap:.75rem; grid-template-columns:minmax(0,1fr); }
+.preferences34 h3 { font:600 1.15rem var(--serif); }
+.preferences34 label { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:.5rem; font-size:.9rem; }
+.preferences34 select,.bulk-editor select { border-radius:.7rem; background:var(--soft); color:var(--ink); min-height:44px; padding-inline:.65rem; }
+.revision-list summary,.series-guide summary,.cloud-panel summary { color:var(--accent); cursor:pointer; font-weight:600; font-size:.87rem; padding-block:.6rem; }
+.revision-list p { white-space:pre-wrap; margin-block:.6rem; }
+.series-guide button,.bulk-editor label { display:block; padding:.75rem; width:100%; text-align:left; border-bottom:1px solid var(--line); }
+.bulk-editor label { display:flex; gap:.65rem; align-items:center; }
+.bulk-editor input[type=checkbox] { flex:none; width:20px; height:20px; accent-color:var(--accent); }
+.series-guide:not(:empty) { margin-bottom:.65rem; }
+.photo-input { display:grid; gap:.5rem; color:var(--accent); }
+#coverPreview { width:6rem; border-radius:.45rem; }
+#integrityState, .cloud-panel p { font-size:.83rem; color:var(--muted); margin-block:.55rem; }
+#integrityState button { display:block; margin-block:.55rem; }
+@media(max-width:370px) {
+    .library-header { flex-wrap:wrap; }
+    .library-header h1 { font-size:1.8rem; }
+    .detail-cover h3 { font-size:1.35rem; }
+    .year-stats dl { gap:.25rem; }
+    .year-stats dt { font-size:.7rem; }
+}
+#yearReview { display:grid; gap:.6rem; grid-template-columns:minmax(0,1fr); background:linear-gradient(135deg,var(--paper),var(--soft)); font-size:.85rem; }
+#yearReview h4 { font:600 1.45rem/1.2 var(--serif); }
+#yearReview strong,#yearReview summary { color:var(--accent-text); }
+#yearReview summary { padding-block:.5rem; cursor:pointer; }
+.activity-month { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.25rem; margin-block:.65rem; }
+.activity-month span { font-size:.75rem; text-align:center; padding:.3rem 0; border-radius:.5rem; background:var(--paper); }
+.activity-month span:first-child { grid-column:1/-1; background:none; text-align:left; font-weight:600; }
+.activity-month span.active { color:var(--paper); background:var(--accent); }
+#recentQueries:not(:empty) { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.85rem; }
+#recentQueries button { max-width:100%; background:var(--soft); color:var(--accent); font-size:.85rem; border-radius:.8rem; padding:.65rem .85rem; }
+#recentQueries button:first-child { flex-basis:100%; background:transparent; text-align:right; }
+.enrich-pref { display:block; margin-top:.6rem; }
+#libraryTabs .pill b { font-weight: 600; }
+#libraryTabs .pill span { align-self: center; }
+#libraryTabs .pill { line-height:1.2; }
+@media(max-width:440px) {
+    #libraryTabs .pill { display:grid; grid-template-rows:auto auto; gap:.16rem; align-content:center; text-align:center; }
+    #libraryTabs .pill b { font-size:clamp(.72rem,3.4vw,.84rem); }
+    #libraryTabs .pill span { font-size:.72rem; }
+}
+@media(max-width:360px){
+    #libraryTabs .pill b { font-size:clamp(11px,3.5vw,12px); }
+    .calendar-months { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .year-stats dl { grid-template-columns:1fr; }
+    .year-stats dl div { display:flex; align-items:baseline; justify-content:space-between; }
+}
+#libraryToolsSheet .recommendation-settings label { overflow-wrap:normal; font-weight:550; font-size:.9rem; gap:.45rem; padding:.65rem; }
+.recommendation-settings label input { flex:none; width:1.1rem; height:1.1rem; }
+.recommendation-settings > div:has(label:last-child:nth-child(odd)) label:last-child { grid-column:1/-1; }
+.series-guide summary small { display:block; margin-top:.2rem; color:var(--muted); }
+.series-caption { margin-block:.5rem; }
+#detailsContent .detail-cover select,.preferences34 select,.bulk-editor select { height:44px; width:100%; border-radius:.75rem; border:1px solid var(--line); padding-inline:.65rem; background:var(--soft); color:var(--ink); }
+.preferences34 select { width:auto; min-width:min(10rem,100%); }
+#detailsContent .detail-cover h3 { font-size:clamp(1.25rem,6vw,1.65rem); }
+#detailsContent .detail-cover button { max-width:100%; }
+#detailsContent .detail-cover { gap:.8rem; }
+#searchModes button { min-width:0; }
+#libraryToolsContent .bulk-editor label { justify-content:flex-start; }
+#missingNotice[hidden] { display:none; }
+#missingNotice { width:100%; margin-block-end:.85rem; }

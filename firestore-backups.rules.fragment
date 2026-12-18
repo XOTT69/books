@@ -1,0 +1,14 @@
+// Merge inside the project's existing /databases/{database}/documents match.
+// Do not deploy this fragment as a replacement ruleset. Check for broader grants.
+match /users/{uid}/libraryBackups/{day} {
+  allow read: if request.auth != null && request.auth.uid == uid;
+  allow create: if request.auth != null && request.auth.uid == uid
+    && request.resource.data.date == day && request.resource.data.parts is int
+    && request.resource.data.parts > 0 && request.resource.data.parts <= 47;
+  match /parts/{part} {
+    allow read: if request.auth != null && request.auth.uid == uid;
+    allow create: if request.auth != null && request.auth.uid == uid
+      && request.resource.data.text is string
+      && getAfter(/databases/$(database)/documents/users/$(uid)/libraryBackups/$(day)).data.date == day;
+  }
+}

@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=33">
+    <link rel="manifest" href="manifest.json?v=34">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=33">
+    <link rel="stylesheet" href="utilities.css?v=34">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=33">
+    <link rel="stylesheet" href="library.css?v=34">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -119,6 +119,7 @@
     <div id="appScreen" class="app-shell hidden">
 
         <p id="offlineNotice" class="text-muted text-sm mb-2" role="status" hidden></p>
+        <button id="missingNotice" class="secondary-button" hidden></button>
         <!-- Welcome (first time) -->
         <div id="welcomeScreen" class="hidden fade-in mb-6">
             <div class="welcome-card">
@@ -143,7 +144,7 @@
             <div id="quickResume" class="hidden"></div>
             <section id="rereadReminders" class="card-elevated reminder-list" hidden></section>
             <div class="library-tools">
-                <input type="search" id="librarySearchInput" enterkeyhint="search" aria-label="Пошук книг, серій, тегів, ISBN, нотаток і цитат" placeholder="Книги, нотатки, цитати…" class="search-box" oninput="filterLibrary(this.value)">
+                <input type="search" id="librarySearchInput" enterkeyhint="search" aria-label="Пошук книг, серій, тегів, ISBN, нотаток і цитат" placeholder="У бібліотеці…" class="search-box" oninput="filterLibrary(this.value)">
                 <div class="view-switch" aria-label="Вигляд бібліотеки">
                     <button onclick="setViewMode('list')" id="view_list" aria-label="Список" aria-pressed="true">☰</button>
                     <button onclick="setViewMode('grid')" id="view_grid" aria-label="Обкладинки" aria-pressed="false">⊞</button>
@@ -169,6 +170,7 @@
                     <select id="libraryShelf" aria-label="Фільтр за полицею" onchange="setOrganizationFilters()"><option value="">Усі полиці</option></select>
                     <select id="libraryTag" aria-label="Фільтр за тегом" onchange="setOrganizationFilters()"><option value="">Усі теги</option></select>
                     <label><input type="checkbox" id="libraryFavorites" onchange="setOrganizationFilters()"> Обране</label>
+                    <button type="button" class="secondary-button" onclick="openBulkShelves()">Додати кілька книг на полицю</button>
                     <button type="button" class="secondary-button" onclick="openLibraryShelves()">Мої полиці</button>
                 </div>
             </details>
@@ -223,6 +225,7 @@
                 <p class="text-muted text-xs mt-3">Завершення за місяцями · натисніть для перегляду</p>
                 <div id="statsChart" role="group" aria-label="Завершені читання за місяцями"></div>
             </section>
+            <section class="card-elevated p-4 mb-4" id="yearReview"></section>
             <h3 class="text-sm font-bold mb-2">За весь час</h3>
             <div class="grid grid-cols-3 gap-3 mb-4">
                 <div class="stat-card"><div id="statBooks" class="text-xl font-black text-primary-600">0</div><div class="text-[10px] font-bold text-muted uppercase mt-1">Книг</div></div>
@@ -240,13 +243,29 @@
                 <div id="notebookResults"></div>
             </details>
             <div class="space-y-2 mb-8">
+                <section class="card p-4 preferences34">
+                    <h3>Вигляд бібліотеки</h3>
+                    <label>Акцент<select id="pref-accent" onchange="setAppearance(true)"><option value="rose">Пелюстка</option><option value="lilac">Бузок</option><option value="sage">Шавлія</option><option value="sky">Небо</option></select></label>
+                    <label>Картки<select id="pref-density" onchange="setAppearance(true)"><option value="normal">Звичайні</option><option value="small">Компактні</option><option value="large">Великі</option></select></label>
+                </section>
                 <button onclick="toggleAppTheme()" class="w-full p-4 card flex justify-between items-center"><span class="font-bold text-sm">Тема оформлення</span><span class="text-xl">🌓</span></button>
                 <button type="button" onclick="openLibraryTrash()" class="w-full p-4 card text-left font-bold text-sm">Кошик <span id="trashCount" class="text-muted"></span></button>
                 <section class="card p-4 text-sm">
                     <h3 class="font-bold">Стан бібліотеки</h3>
                     <p id="libraryCounts"></p>
                     <p id="librarySync" class="text-muted text-sm" role="status"></p>
+                    <div id="integrityState" role="status"></div>
                     <div id="dailyCopies"></div>
+                    <label class="enrich-pref"><input type="checkbox" id="enrichEnabled" onchange="saveEnrichment(this)"> Доповнювати картки з каталогів</label>
+                    <p class="text-muted text-xs">Під час відкриття книги без опису або обкладинки каталоги отримають назву чи ISBN. Збережене не зміниться.</p>
+                    <details class="cloud-panel">
+                        <summary>Хмарні копії</summary>
+                        <p>Перша повна синхронізація за день. Копії у Firestore містять бібліотеку з нотатками й кошиком, без файлів EPUB. Ліміт однієї копії — 7 МБ. Автоматичного видалення немає.</p>
+                        <label><input id="cloudEnabled" type="checkbox" onchange="changeCloud(this.checked)"> Створювати з цього пристрою</label>
+                        <p id="cloudStatus" role="status"></p>
+                        <button class="secondary-button" onclick="listCloudCopies()">Переглянути копії</button>
+                        <div id="cloudCopies"></div>
+                    </details>
                 </section>
                 <button onclick="exportLibrary()" class="w-full p-4 card text-left font-bold text-sm text-primary-600">Завантажити резервну копію JSON</button>
                 <p class="text-muted text-xs">Копія містить записи, дати, нотатки, цитати, полиці, кошик, ціль і налаштування порад. Файли EPUB зберігаються на пристрої.</p>
@@ -312,6 +331,7 @@
                 <button type="button" onclick="openScanner()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M7 8v8m4-8v8m2-8v8m4-8v8"/></svg>Сканувати ISBN</button>
                 <button type="button" onclick="openManualForm()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>Додати вручну</button>
             </div>
+            <div id="recentQueries"></div>
             <div id="catalogStatus" role="status"></div>
             <div id="searchItems" class="search-items"></div>
         </div>
@@ -334,8 +354,11 @@
             </div>
             <datalist id="knownSeries"></datalist>
             <input type="number" id="editPages" min="1" step="1" placeholder="Сторінок" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-sm">
+            <label class="photo-input">Обкладинка з галереї<input type="file" accept="image/*" onchange="pickCover(this)"></label>
+            <img id="coverPreview" hidden alt="Вибрана обкладинка">
             <input type="url" id="editImage" placeholder="URL обкладинки" class="w-full p-3.5 bg-slate-50 rounded-xl border border-slate-100 outline-none focus:ring-2 ring-primary-400 font-medium text-xs">
             <div class="flex gap-2 pt-2"><button onclick="saveBookEdits()" class="flex-1 p-3.5 bg-primary-600 text-white font-bold rounded-xl text-sm active:scale-95">Зберегти</button><button onclick="cancelBookEdit()" class="flex-1 p-3.5 bg-slate-100 font-bold rounded-xl text-sm active:scale-95">Скасувати</button></div>
+            <button class="secondary-button" id="resetCover" onclick="clearCustomCover()">Повернути обкладинку з каталогу</button>
         </div>
         <div id="statusButtons" class="p-4 bg-white border-t border-slate-100 grid grid-cols-3 gap-2 shrink-0 hidden">
             <button onclick="addBookWithStatus('planned')" class="flex flex-col items-center p-3 bg-slate-50 rounded-xl active:scale-95 text-primary-600"><span class="text-lg">🕒</span><span class="text-[10px] font-bold mt-0.5">В плани</span></button>
@@ -375,11 +398,13 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=33"></script>
-    <script defer src="reading-tools.js?v=33"></script>
-    <script defer src="library-storage.js?v=33"></script>
-    <script defer src="library-insights.js?v=33"></script>
-    <script defer src="catalog.js?v=33"></script>
-    <script defer src="app.js?v=33"></script>
+    <script defer src="book-tools.js?v=34"></script>
+    <script defer src="reading-tools.js?v=34"></script>
+    <script defer src="library-storage.js?v=34"></script>
+    <script defer src="library-insights.js?v=34"></script>
+    <script defer src="library-extras.js?v=34"></script>
+    <script defer src="library-protection.js?v=34"></script>
+    <script defer src="catalog.js?v=34"></script>
+    <script defer src="app.js?v=34"></script>
 </body>
 </html>

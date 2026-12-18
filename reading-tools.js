@@ -100,6 +100,7 @@ function renderReadingCalendar(){
 }
 
 function refreshReadingTools(){
+    if(libraryToolsView.mode==='bulk')return true;
     if(libraryToolsView.mode==='calendar'){
         document.getElementById('libraryToolsTitle').textContent='Календар читання';
         renderReadingCalendar();
@@ -214,11 +215,11 @@ function dataEquals(a,b){
 function sanitizeImportedBook(raw){
     if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.title!=='string'||!raw.title.trim())return;
     const book={title:raw.title.trim(),status:raw.status||'planned',dateAdded:Date.now()};
-    if(!['reading','planned','finished'].includes(book.status))book.status='planned';
-    for(const field of ['googleId','author','image','description','genre','publishedDate','source','review','lastFileName','lastCfi']){
+    if(!Object.hasOwn(bookStatusLabels,book.status))book.status='planned';
+    for(const field of ['googleId','author','image','description','genre','seriesName','publishedDate','source','review','lastFileName','lastCfi']){
         if(typeof raw[field]==='string')book[field]=raw[field];
     }
-    for(const field of ['pagesTotal','pagesRead','rating','timeSpent','dateAdded','lastOpenedAt','sortOrder','deletedAt']){
+    for(const field of ['pagesTotal','pagesRead','rating','timeSpent','seriesNumber','dateAdded','lastOpenedAt','sortOrder','deletedAt']){
         if(typeof raw[field]==='number'&&Number.isFinite(raw[field])&&raw[field]>=0)book[field]=raw[field];
     }
     for(const field of ['dateStarted','dateFinished']){
@@ -420,7 +421,7 @@ function createRestorePlan(file,user){
         const {id:recordId,...data}=raw;
         const current=existing.get(recordId);
         const differs=current&&!dataEquals(legacy?exportBookRecord(current):backupBookRecord(current),raw);
-        const conflicts=[];
+        const conflicts=current&&differs?recoveryFields(current,data):[];
         if(current&&isBookTrashed(current)&&!isBookTrashed(data)){
             conflicts.push({id:'restore',label:'Повернути з кошика',fields:['deletedAt'],
                 before:{deletedAt:current.deletedAt},after:{deletedAt:null},changes:{deletedAt:null}});
@@ -452,7 +453,7 @@ function importLibrary(exact=false){
             const records=JSON.parse(await file.text());
             if(!exact&&!Array.isArray(records)&&records?.format!=='chytayko-library')throw new Error('Invalid backup');
             if(currentUser!==user)return;
-            const ownBackup=records?.format==='chytayko-library'||(Array.isArray(records)&&records.length&&records.every(row=>row?.id&&row.status));
+            const ownBackup=records?.format==='chytayko-library'||(Array.isArray(records)&&records.length&&records.every(row=>typeof row?.id==='string'&&row.id));
             pendingImport=exact||ownBackup?createRestorePlan(records,user):createImportPlan(records,user);
             renderImportPlan();
             openLibraryTools('import');
@@ -499,7 +500,7 @@ function renderImportPlan(){
     const conflictCount=existing.filter(row=>row.conflicts.length).length;
     const holder=document.getElementById('libraryToolsContent');
     holder.innerHTML=`<form class="import-plan" data-form="import-plan">
-        ${pendingImport.exact?`<p>Відновлення копії · ${rows.length} записів · ${pendingImport.count} завершених читань. Буде додано лише відсутні записи. Наявні записи з відмінностями: ${rows.filter(row=>row.differs).length}.</p>`:''}
+        ${pendingImport.exact?`<p>Відновлення копії · ${rows.length} записів · ${pendingImport.count} завершених читань. Наявні поля залишаться без змін, якщо ви не виберете заміну. Наявні записи з відмінностями: ${rows.filter(row=>row.differs).length}.</p>`:''}
         ${pendingImport.unknown?`<p>Невідомий статус у ${pendingImport.unknown} записах. Перевірте їх у вкладці «Усі».</p>`:''}
         ${settingsAvailable?'<label><input type="checkbox" name="settings"> Додати відсутні налаштування цілі й рекомендацій</label>':''}
         <div class="import-summary"><span>Нові книги <strong>${newBooks.length}</strong></span>
@@ -521,7 +522,7 @@ function renderImportPlan(){
                     <div><strong>${group.combine?'Після об’єднання':'З файлу'}</strong><p>${escapeHtml(importConflictContent(group.id,group.after))}</p></div>
                 </details>`).join(''):row.differs?'<p>Версія у бібліотеці відрізняється й буде збережена.</p>':'<p class="text-muted">Запис уже є.</p>'}</fieldset>`:'').join('')}</details>`:''}
         <p class="text-muted" role="status"></p>
-        <button type="submit" class="primary-button" ${!settingsAvailable&&!newBooks.length&&!newArchives&&!conflictCount&&!pendingImport.shelves?.length&&!Object.keys(pendingImport.catalog||{}).length?'disabled':''}>${pendingImport.exact?'Відновити відсутнє':'Імпортувати'}</button>
+        <button type="submit" class="primary-button" ${!settingsAvailable&&!newBooks.length&&!newArchives&&!conflictCount&&!pendingImport.shelves?.length&&!Object.keys(pendingImport.catalog||{}).length?'disabled':''}>${pendingImport.exact?'Відновити вибране':'Імпортувати'}</button>
     </form>`;
 }
 
@@ -863,13 +864,13 @@ function resetReadingTools(){
 function renderRecommendationControls(category='auto'){
     document.getElementById('recommendationLanguage').value=recommendationPreferences.language;
     const tabs=document.getElementById('recTabs');
-    const buttons=[['auto','Для вас'],...recommendationPreferences.genres.map(genre=>[genre,genre])];
+    const buttons=[['auto','Для вас'],['releases','Новинки авторів'],...recommendationPreferences.genres.map(genre=>[genre,genre])];
     const key=JSON.stringify(buttons);
     if(tabs.dataset.key!==key){
         const scrollLeft=tabs.scrollLeft;
         tabs.dataset.key=key;
         tabs.replaceChildren(...buttons.map(([value,label])=>{
-            const id=value==='auto'?'auto':recommendationGenres[value].id;
+            const id=['auto','releases'].includes(value)?value:recommendationGenres[value].id;
             const button=document.createElement('button');
             button.type='button';
             button.id='rec_'+id;
@@ -877,7 +878,7 @@ function renderRecommendationControls(category='auto'){
             button.className='pill';
             const icon=document.createElement('span');
             icon.setAttribute('aria-hidden','true');
-            icon.textContent=recommendationIcons[id];
+            icon.textContent=id==='releases'?'☆':recommendationIcons[id];
             button.append(icon,document.createTextNode(label));
             button.addEventListener('click',()=>loadRealRecommendations(value));
             return button;
@@ -1009,17 +1010,22 @@ function recommendationQueries(category,language){
 }
 
 function loadRealRecommendations(category='auto'){
-    if(category!=='auto'&&!recommendationPreferences.genres.includes(category))category='auto';
+    if(!['auto','releases'].includes(category)&&!recommendationPreferences.genres.includes(category))category='auto';
     const {language,genres}=recommendationPreferences;
-    const key=JSON.stringify([category,language,category==='auto'?genres:[]]);
+    const releases=category==='releases'?authorReleases(language):null;
+    const key=JSON.stringify([category,language,category==='auto'?genres:releases]);
     renderRecommendationControls(category);
     if(recommendationFeed?.key===key)return;
     recommendationFeed?.controller.abort();
     recommendationFeed={
-        key,category,language,queries:recommendationQueries(category,language),queryIndex:0,
+        key,category,language,queries:releases||recommendationQueries(category,language),queryIndex:0,
         failedQueries:[],emptyBatches:0,seen:new Set(),seenIsbns:new Set(),controller:new AbortController(),loading:false
     };
     document.getElementById('recommendationsList').replaceChildren();
+    if(releases&&!releases.length){
+        document.getElementById('recommendationMore').textContent='Додайте книгу в обране або оцініть на 4–5 зірок, щоб бачити нові видання автора.';
+        return;
+    }
     return fetchMoreRecommendations();
 }
 
@@ -1027,7 +1033,7 @@ function recommendationTitleIsBook(title){
     return !/^(Мир фантастики|Навигатор игрового мира)(?:[\s№]|$)/iu.test(title);
 }
 
-async function queryRecommendationCatalog({source,language,query,title,portal,page=1},signal){
+async function queryRecommendationCatalog({source,language,query,title,portal,author,page=1},signal){
     if(source==='portal-picks'){
         const books=portalFantasyPicks[language].map(({isbn,...book})=>({
             ...book,language,genre:'Попаданці',identifiers:isbn?[isbn]:[],
@@ -1038,11 +1044,14 @@ async function queryRecommendationCatalog({source,language,query,title,portal,pa
     const matchTitle=value=>!title||bookIdentity(value).includes(bookIdentity(title));
     if(source==='google'){
         const params=new URLSearchParams({key:googleBooksKey,q:query,printType:'books',langRestrict:language,maxResults:'24',startIndex:String((page-1)*24)});
+        if(author)params.set('orderBy','newest');
         const response=await catalogResponse(`https://www.googleapis.com/books/v1/volumes?${params}`,signal);
         const items=Array.isArray(response.items)?response.items:[];
         const books=items.flatMap(({id,volumeInfo:data})=>{
             if(!data?.title||data.language!==language||!data.authors?.length||!matchTitle(data.title)||
                 (data.pageCount>0&&data.pageCount<48)||data.printType==='MAGAZINE'||!recommendationTitleIsBook(data.title))return [];
+            if(author&&(!data.authors.some(value=>authorIdentity(value)===authorIdentity(author))||
+                !(Number(data.publishedDate?.slice(0,4))>=new Date().getFullYear()-1)))return [];
             const description=(data.description||'').replace(/<[^>]*>/g,' ');
             if(portal&&(!matchesPortalSynopsis(description,language)||
                 /^(Foreign Language Study|Literary Criticism|Education)(?:\s|\/|$)/i.test(data.categories?.[0]||'')))return [];
@@ -1076,7 +1085,7 @@ async function queryRecommendationCatalog({source,language,query,title,portal,pa
     return {books,hasMore:!title&&docs.length===16&&response.numFound>page*16};
 }
 
-function makeRecommendationCard(book,key,category){
+function makeRecommendationCard(book,key,category,reason=''){
     const card=document.createElement('article');
     card.className='card recommendation-card fade-in';
     card.dataset.recommendation=key;
@@ -1091,8 +1100,14 @@ function makeRecommendationCard(book,key,category){
     open.setAttribute('aria-label','Відкрити: '+book.title);
     open.innerHTML=`<img loading="lazy" decoding="async" src="${bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" alt="">
         <span class="min-w-0"><strong class="block">${escapeHtml(book.title)}</strong>
-            <span class="text-muted block text-xs">${escapeHtml(book.author)} · ${recommendationLanguageLabels[book.language]}${category&&category!=='auto'?' · За жанром '+escapeHtml(category):''}</span>
+            <span class="text-muted block text-xs">${escapeHtml(book.author)} · ${recommendationLanguageLabels[book.language]}${category==='releases'?' · '+escapeHtml(book.publishedDate):category&&category!=='auto'?' · За жанром '+escapeHtml(category):''}</span>
             <span class="text-muted line-clamp-2 text-xs">${escapeHtml(book.description)}</span></span>`;
+    if(reason){
+        const why=document.createElement('small');
+        why.className='series-caption';
+        why.textContent=reason;
+        open.querySelector('span').append(why);
+    }
     open.querySelector('img').addEventListener('error',()=>card.classList.add('recommendation-no-cover'),{once:true});
     open.addEventListener('click',()=>showBookDetails(book,true));
     const dismiss=document.createElement('button');
@@ -1202,15 +1217,17 @@ async function fetchMoreRecommendations(){
             const available=[...candidates.values()];
             if(languages.every(language=>available.filter(book=>book.language===language).length>=4))break;
         }
+        const personal=feed.category==='auto'?personalRanking(candidates.values()):new Map();
         const sorted=[...candidates].filter(([key])=>!dismissedRecommendations.has(key))
-            .sort(([,a],[,b])=>Number(Boolean(b.image))-Number(Boolean(a.image)));
+            .sort(([,a],[,b])=>(feed.category==='releases'?b.publishedDate.localeCompare(a.publishedDate):0)||
+                Number(Boolean(b.image))-Number(Boolean(a.image))||(personal.get(b)?.score||0)-(personal.get(a)?.score||0));
         const owned=recommendationExclusions();
         const cards=sorted.flatMap(([key,book])=>{
             const ids=bookIsbns(book);
             if(owned(bookWorkKey(book),ids,book.googleId)||ids.some(id=>feed.seenIsbns.has(id)))return [];
             for(const id of ids)feed.seenIsbns.add(id);
             feed.seen.add(key);
-            return makeRecommendationCard(book,key,feed.category);
+            return makeRecommendationCard(book,key,feed.category,personal.get(book)?.reason);
         });
         list.append(...cards);
         renderRecommendationPager(feed,cards.length);
