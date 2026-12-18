@@ -191,7 +191,7 @@ function sortEntries(entries){
     const compare=libraryCollator.compare;
     const items=entries.map(entry=>{
         const {book}=entry;
-        const date=entry.date||(librarySort==='completion'?dateValue(book.dateFinished)||completionDates(book).sort().pop()||'':'');
+        const date=entry.date||(librarySort==='completion'?completionDates(book).sort().pop()||'':'');
         return {entry,book,date,series:seriesName(book)};
     });
     items.sort((a,b)=>{

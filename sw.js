@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
     'book-tools.js?v=32',
     'reading-tools.js?v=32',
     'library-storage.js?v=32',
+    'library-insights.js?v=32',
     'app.js?v=32',
     'library.css?v=32',
     'utilities.css?v=32',

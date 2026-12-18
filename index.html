@@ -214,19 +214,31 @@
             </div>
             <section class="card-elevated year-stats">
                 <div class="year-stats-heading">
-                    <h3 id="yearStatsTitle">Підсумки року</h3>
-                    <button type="button" class="secondary-button" onclick="openReadingCalendar()">Календар читання</button>
+                    <h3>Підсумки <select id="statsYear" aria-label="Рік статистики" onchange="calculateStats()"></select></h3>
+                    <button type="button" class="secondary-button" onclick="openStatsCalendar()">Календар читання</button>
                 </div>
                 <dl><div><dt>Унікальні книги</dt><dd id="yearUniqueBooks">0</dd></div>
                 <div><dt>Завершені читання</dt><dd id="yearCompletions">0</dd></div>
                 <div><dt>Перечитування</dt><dd id="yearRereads">0</dd></div></dl>
+                <p class="text-muted text-xs mt-3">Завершення за місяцями · натисніть для перегляду</p>
+                <div id="statsChart" role="group" aria-label="Завершені читання за місяцями"></div>
             </section>
+            <h3 class="text-sm font-bold mb-2">За весь час</h3>
             <div class="grid grid-cols-3 gap-3 mb-4">
                 <div class="stat-card"><div id="statBooks" class="text-xl font-black text-primary-600">0</div><div class="text-[10px] font-bold text-muted uppercase mt-1">Книг</div></div>
                 <div class="stat-card"><div id="statPages" class="text-xl font-black text-primary-600">0</div><div class="text-[10px] font-bold text-muted uppercase mt-1">Сторінок</div></div>
                 <div class="stat-card"><div id="statTime" class="text-xl font-black text-primary-600">0</div><div class="text-[10px] font-bold text-muted uppercase mt-1">Годин</div></div>
             </div>
-            <div class="card-elevated p-4 mb-4"><p class="text-[10px] font-bold uppercase text-muted mb-2">📊 Книг по місяцях</p><div class="h-36 w-full"><canvas id="statsChart"></canvas></div></div>
+            <details id="notebook" class="card-elevated p-4 mb-4" ontoggle="renderNotebook()">
+                <summary>Нотатки й цитати</summary>
+                <div class="library-filters">
+                    <input id="notebookSearch" class="search-box" type="search" aria-label="Пошук у записах" placeholder="Текст, книга, автор або рік" oninput="renderNotebook()">
+                    <select id="notebookKind" aria-label="Тип запису" onchange="renderNotebook()">
+                        <option value="">Усі записи</option><option value="note">Нотатки</option><option value="quote">Цитати</option>
+                    </select>
+                </div>
+                <div id="notebookResults"></div>
+            </details>
             <div class="space-y-2 mb-8">
                 <button onclick="toggleAppTheme()" class="w-full p-4 card flex justify-between items-center"><span class="font-bold text-sm">Тема оформлення</span><span class="text-xl">🌓</span></button>
                 <button type="button" onclick="openLibraryTrash()" class="w-full p-4 card text-left font-bold text-sm">Кошик <span id="trashCount" class="text-muted"></span></button>
@@ -350,12 +362,12 @@
         }
         async function loadReaderDeps(){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js');
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
-        async function loadChartJS(){await loadScript('https://cdn.jsdelivr.net/npm/chart.js');}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
     <script defer src="book-tools.js?v=32"></script>
     <script defer src="reading-tools.js?v=32"></script>
     <script defer src="library-storage.js?v=32"></script>
+    <script defer src="library-insights.js?v=32"></script>
     <script defer src="app.js?v=32"></script>
 </body>
 </html>

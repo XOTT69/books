@@ -104,6 +104,7 @@ async function verify(browser,device,url){
             await page.getByRole('button',{name:'Закрити картку'}).tap();
         }
         await require('./organization.cjs')(page);
+        await require('./insights.cjs')(page);
         const cards=page.locator('#myBooksContainer article');
         const dates=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.dataset.finished));
         assert.equal(await page.evaluate(()=>{

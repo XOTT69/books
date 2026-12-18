@@ -20,9 +20,15 @@ module.exports=async function verifyOrganization(page){
     await page.getByRole('button',{name:'Редагувати книгу'}).tap();
     await page.locator('#editSeries').fill('Цикл');
     await page.locator('#editVolume').fill('2');
+    await page.evaluate(()=>{
+        store.get('volume2').image='https://example.org/new-cover.jpg';
+        publishLibrary();
+    });
     await page.locator('#editContent button').first().tap();
     await page.locator('.series-caption').filter({hasText:'Цикл · № 2'}).last().waitFor();
     await page.getByRole('button',{name:'Закрити картку'}).tap();
+    assert.deepEqual(await page.evaluate(()=>writes.at(-1).fields),{seriesName:'Цикл',seriesNumber:2});
+    assert.equal(await page.evaluate(()=>store.get('volume2').image),'https://example.org/new-cover.jpg');
     await page.locator('#librarySort').selectOption('series');
     await page.locator('#librarySeries').selectOption('цикл');
     const ids=()=>page.locator('#myBooksContainer article').evaluateAll(nodes=>nodes.map(n=>n.dataset.id));

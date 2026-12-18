@@ -19,7 +19,6 @@ let currentTab='library';
 let finishedFilters={year:'',rating:'',reread:false};
 let localEpubIds=new Set(),previousEpubIds=new Set();
 let unsubscribeLibrary;
-let chartReady;
 let booksMarkup;
 const readingDateFormatter=new Intl.DateTimeFormat('uk-UA',{dateStyle:'medium',timeZone:'UTC'});
 
@@ -503,32 +502,6 @@ function renderQuickResume(){
 }
 
 // ===== STATS =====
-async function calculateStats(){
-    const year=String(new Date().getFullYear());
-    const fin=readingWorks.filter(isCompleted);
-    const thisYear=fin.filter(book=>completionDates(book).some(date=>date.startsWith(year)));
-    document.getElementById('yearStatsTitle').textContent=`Підсумки ${year} року`;
-    document.getElementById('yearUniqueBooks').textContent=thisYear.length;
-    document.getElementById('yearCompletions').textContent=thisYear.reduce((sum,book)=>sum+completionDates(book).filter(date=>date.startsWith(year)).length,0);
-    document.getElementById('yearRereads').textContent=thisYear.reduce((sum,book)=>sum+rereads(book).filter(entry=>entry.finished.startsWith(year)).length,0);
-    const tp=fin.reduce((s,b)=>s+(parseInt(b.pagesTotal)||0),0);
-    const tt=myLibrary.reduce((s,b)=>s+(b.timeSpent||0),0);
-    document.getElementById('statBooks').innerText=fin.length;
-    document.getElementById('statPages').innerText=tp>999?(tp/1000).toFixed(1)+'k':tp;
-    document.getElementById('statTime').innerText=Math.round(tt/3600);
-    try{await (chartReady??=loadChartJS());}catch{chartReady=null;return;}
-    if(currentTab!=='profile')return;
-    const ctx=document.getElementById('statsChart');if(!ctx)return;
-    const months={};
-    for(const date of fin.flatMap(completionDates)){
-        const month=date.slice(0,7);
-        months[month]=(months[month]||0)+1;
-    }
-    const labels=Object.keys(months).sort().slice(-8);const data=labels.map(l=>months[l]);
-    if(window.myChart)window.myChart.destroy();
-    window.myChart=new Chart(ctx,{type:'bar',data:{labels:labels.map(l=>l.slice(5)),datasets:[{data,backgroundColor:getComputedStyle(document.body).getPropertyValue('--accent-text').trim(),borderRadius:8,barThickness:20}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{stepSize:1},grid:{color:'rgba(0,0,0,.04)'}},x:{grid:{display:false}}}}});
-}
-
 // ===== EXPORT/IMPORT =====
 async function refreshApp(button){
     if(!navigator.onLine||!libraryReady||pendingImport?.running){
@@ -577,9 +550,12 @@ auth.onAuthStateChanged(user=>{
     document.getElementById('librarySearchInput').value='';
     if(currentReaderBookId)closeReader();
     currentUser=user;
+    tempSelectedBook=null;
+    document.getElementById('knownSeries').replaceChildren();
     document.body.classList.toggle('app-open',Boolean(user));
     resetBookTools();
     resetReadingTools();
+    resetInsights();
     myLibrary=[];
     localEpubIds=new Set();
     previousEpubIds=new Set();
@@ -1294,7 +1270,9 @@ function openRecordEditor(id){
     tempSelectedBook=book;
     editSeriesFields(book);
     for(const [input,key] of [['editTitle','title'],['editAuthor','author'],['editPages','pagesTotal'],['editImage','image']]){
-        document.getElementById(input).value=book[key]??'';
+        const element=document.getElementById(input);
+        element.value=book[key]??'';
+        element.dataset.original=element.value;
     }
     toggleEditMode(true);
 }
@@ -1315,12 +1293,18 @@ async function saveBookEdits(){
     }
     if(book==='manual'){showBookDetails({...fields,description:'Вручну.'},true);return true;}
     if(!book?.id)return false;
+    // Editing series metadata must not send a stale cover, author or page count.
+    for(const [input,key] of [['editTitle','title'],['editAuthor','author'],['editPages','pagesTotal'],['editImage','image']]){
+        const element=document.getElementById(input);
+        if(element.value===element.dataset.original)delete fields[key];
+    }
     const button=document.querySelector('#editContent button');
     button.disabled=true;
     button.textContent='Зберігаємо…';
     try{
-        await updateBookInFirestore(book.id,fields);
-        if(tempSelectedBook===book&&document.getElementById('detailsSheet').classList.contains('open'))showBookDetails({...book,...fields});
+        if(Object.keys(fields).length)await updateBookInFirestore(book.id,fields);
+        const latest=libraryBook(book.id);
+        if(latest&&tempSelectedBook===book&&document.getElementById('detailsSheet').classList.contains('open'))showBookDetails({...latest,...fields});
         return true;
     }catch(error){showWriteError(error);return false;}
     finally{button.disabled=false;button.textContent='Зберегти';}
@@ -1601,8 +1585,8 @@ function setLibraryTab(tab){
 
 function renderBookCard(book,completion){
     const id=escapeHtml(book.id);
-    const title=escapeHtml(book.title);
-    const author=escapeHtml(book.author);
+    const title=escapeHtml(book.title||'Без назви');
+    const author=escapeHtml(book.author||'Невідомий');
     const reading=currentLibraryTab==='reading';
     const planned=currentLibraryTab==='planned';
     const pages=Number(book.pagesTotal)||0;
