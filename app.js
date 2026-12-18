@@ -1,4 +1,4 @@
-const PLACEHOLDER_IMG='icon-192.png';
+const PLACEHOLDER_IMG='cover.svg';
 const firebaseConfig={apiKey:"AIzaSyAXgYW2_9ofKCvLoQFT6oMz0bCvbvldPGg",authDomain:"chitayko-pwa.firebaseapp.com",projectId:"chitayko-pwa",storageBucket:"chitayko-pwa.firebasestorage.app",messagingSenderId:"278531514478",appId:"1:278531514478:web:731dad47437f6aae2b067f",measurementId:"G-1JN4FBQ13K"};
 // Only the production origin has the registered Google callback and auth proxy.
 const sameOriginLogin=location.origin==='https://booksv1.vercel.app';
@@ -378,7 +378,7 @@ function switchTab(tab,direction=0){
         else button.removeAttribute('aria-current');
     });
     if(tab==='profile'){calculateStats();updateGoalWidget();}
-    if(tab==='discover')loadRealRecommendations(recommendationFeed?.category);
+    if(tab==='discover')loadRealRecommendations(similarId?'similar':recommendationFeed?.category);
 }
 
 function enableTabSwipe(screen){
@@ -546,6 +546,7 @@ auth.onAuthStateChanged(user=>{
     libraryReady=false;
     shelvesReady=false;
     profileUnavailable=false;
+    document.getElementById('retrySync').hidden=true;
     lastDailyKey=null;
     document.getElementById('missingNotice').hidden=true;
     for(const id of ['integrityState','dailyCopies','libraryCounts','myBooksContainer','detailsContent','quickResume']){
@@ -556,6 +557,7 @@ auth.onAuthStateChanged(user=>{
     document.getElementById('librarySearchInput').value='';
     if(currentReaderBookId)closeReader();
     resetBookSearch();
+    sessionSearchResults.clear();
     currentUser=user;
     tempSelectedBook=null;
     document.getElementById('knownSeries').replaceChildren();
@@ -646,9 +648,20 @@ function showConnectionState(){
 window.addEventListener('offline',showConnectionState);
 window.addEventListener('online',()=>{
     showConnectionState();
-    if(currentUser&&!libraryReady)loadLibrary();
+    if(currentUser&&(!libraryReady||!shelvesReady))retryLibrarySync();
+    if(document.getElementById('searchSheet').classList.contains('open')&&searchInput.value.trim())runBookSearch();
 });
 
+function retryLibrarySync(){
+    if(!currentUser||!navigator.onLine||pendingImport?.running)return;
+    if(!shelvesReady){
+        unsubscribeOrganization?.();
+        profileUnavailable=false;
+        loadLibraryOrganization(currentUser);
+    }
+    if(!libraryReady)loadLibrary();
+    else saveCloudCopy();
+}
 function loadLibrary(){
     const subscription=++librarySubscription;
     libraryReady=false;
@@ -661,6 +674,7 @@ function loadLibrary(){
     const timeKey='librarySync_'+user.uid;
     function syncMessage(message){
         const last=readPreference(timeKey);
+        document.getElementById('retrySync').hidden=!profileUnavailable;
         status.textContent=message+(last?' · '+new Date(Number(last)).toLocaleString('uk-UA'):'');
     }
     let receivedFull=false;
@@ -711,7 +725,7 @@ function loadLibrary(){
         const retry=document.createElement('button');
         retry.className='secondary-button';
         retry.textContent='Повторити';
-        retry.onclick=loadLibrary;
+        retry.onclick=retryLibrarySync;
         status.append(' ',retry);
     });
 }
@@ -838,6 +852,19 @@ function closeScanner(){
 
 function editSeriesFields(book){
     clearCustomCover();
+    const genre=document.getElementById('editGenre');
+    genre.value=genre.dataset.original=typeof book.genre==='string'?book.genre:'';
+    document.getElementById('knownGenres').replaceChildren(...uniqueLabels([...Object.keys(recommendationGenres),
+        ...editionOptions.genre.map(option=>option.name).filter(name=>name!=='Жанр не вказано')]).map(name=>new Option(name,name)));
+    const language=document.getElementById('editLanguage');
+    language.querySelector('[data-extra]')?.remove();
+    const code=editionLanguage(book);
+    if(code!=='unknown'&&!Object.hasOwn(editionLabels,code)){
+        const extra=new Option(code.toUpperCase(),code);
+        extra.dataset.extra='true';
+        language.append(extra);
+    }
+    language.value=language.dataset.original=code==='unknown'?'':code;
     const preview=document.getElementById('coverPreview');
     delete preview.dataset.changed;
     if(savedCover(book)){preview.src=savedCover(book);preview.hidden=false;}
@@ -887,7 +914,15 @@ function showBookDetails(bookData,isNew=false,completionDate){
     details.innerHTML=h;
     if(!isNew){
         bindReviewEditor(lb);
-        seriesPanel(lb,details.querySelector('.series-guide'));
+        const guide=details.querySelector('.series-guide');
+        seriesPanel(lb,guide);
+        if(lb.genre||(lb.author&&lb.author!=='Невідомий')){
+            const more=document.createElement('button');
+            more.className='similar-link';
+            more.textContent='✧  Схоже на цю книгу';
+            more.onclick=()=>exploreSimilar(lb);
+            guide.append(more);
+        }
         if(document.getElementById('enrichEnabled').checked)enrichBook(lb,details);
         const history=details.querySelector('.revision-list');
         history.ontoggle=()=>{if(history.open)showRevisions(history.querySelector('div'),lb);};
@@ -1141,6 +1176,10 @@ async function saveBookEdits(){
         fields.seriesNumber=volume.value?Number(volume.value):null;
     }
     const preview=document.getElementById('coverPreview');
+    for(const [input,key] of [['editGenre','genre'],['editLanguage','language']]){
+        const element=document.getElementById(input);
+        if(element.value!==element.dataset.original)fields[key]=element.value.trim();
+    }
     if(preview.dataset.changed)fields.customCover=preview.hidden?null:preview.src;
     if(book==='manual'){showBookDetails({...fields,description:'Вручну.'},true);return true;}
     if(!book?.id)return false;
@@ -1421,7 +1460,7 @@ function closeReader(){
 function clearLibraryFilters(){
     libraryFilterQuery='';
     document.getElementById('librarySearchInput').value='';
-    for(const id of ['librarySeries','libraryShelf','libraryTag','finishedYear','finishedRating'])document.getElementById(id).value='';
+    for(const id of ['librarySeries','libraryShelf','libraryTag','libraryGenre','libraryLanguage','finishedYear','finishedRating'])document.getElementById(id).value='';
     for(const id of ['libraryFavorites','finishedReread'])document.getElementById(id).checked=false;
     finishedFilters={year:'',rating:'',reread:false};
     setOrganizationFilters();
@@ -1560,11 +1599,12 @@ function render(){
     const q=libraryFilterQuery;
     updateOrganizationFilters();
     renderRereadReminders();
-    const matching=myLibrary.filter(book=>matchesOrganizationFilters(book)&&matchesReadingSearch(book,q));
-    const byStatus={all:matching};
+    const unrestricted=!q&&!hasOrganizationFilters();
+    const matching=unrestricted?myLibrary:myLibrary.filter(book=>matchesOrganizationFilters(book)&&matchesReadingSearch(book,q));
+    const byStatus={all:matching.slice()};
     for(const status of ['reading','planned','paused','abandoned'])byStatus[status]=matching.filter(book=>book.status===status);
-    const finished=matching.filter(isCompleted);
-    const completedCards=finishedReadingCards(finished);
+    const finished=unrestricted?libraryIndex.finished:matching.filter(isCompleted);
+    const completedCards=unrestricted?libraryIndex.cards:finishedReadingCards(finished);
     byStatus.finished=completedCards;
     for(const [tab,label] of Object.entries({...bookStatusLabels,all:'Усі'})){
         const pill=document.getElementById('tab_'+tab);
@@ -1576,7 +1616,7 @@ function render(){
     const filters=document.getElementById('finishedFilters');
     filters.hidden=currentLibraryTab!=='finished';
     const yearSelect=document.getElementById('finishedYear');
-    const years=[...new Set(myLibrary.filter(isCompleted).flatMap(completionDates).map(date=>date.slice(0,4)))].sort().reverse();
+    const years=libraryIndex.years;
     if(!years.includes(finishedFilters.year))finishedFilters.year='';
     const yearKey=years.join(',');
     if(yearSelect.dataset.years!==yearKey){
@@ -1599,7 +1639,7 @@ function render(){
     const classes=`book-collection ${viewMode==='grid'?'book-grid':''}`;
     if(librarySort&&(currentLibraryTab!=='finished'||librarySort!=='completion')){
         const entries=currentLibraryTab==='finished'?list:list.map(book=>({book}));
-        displayCollection(container,[{entries:sortEntries(entries)}],classes);
+        displayCollection(container,groupSortedBooks(sortEntries(entries)),classes);
         return;
     }
     if(currentLibraryTab==='finished'){

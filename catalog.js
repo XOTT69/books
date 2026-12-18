@@ -5,6 +5,8 @@ const clearSearchButton=document.getElementById('clearBookSearch');
 
 const googleBooksKey='AIzaSyDkpAZ7A8sYoVmd9hzl0OI5K8eli8blsME';
 let searchController,timeoutId;
+// Keep public results only for the current session, separate from the library.
+const sessionSearchResults=new Map();
 
 function canonicalIsbn(value){
     const isbn=String(value||'').replace(/[\s-]/g,'').toUpperCase();
@@ -75,16 +77,17 @@ function catalogQuery(query,mode='all'){
     return {term,authorQuery,isbn,invalid,rank};
 }
 
-async function searchCatalogs(query,signal,onResults,mode='all'){
+async function searchCatalogs(query,signal,onResults,mode='all',language=''){
     const {term,authorQuery,isbn,invalid,rank}=catalogQuery(query,mode);
     if(invalid)return {books:[],failed:false,invalid:true};
     const googleQuery=isbn?`isbn:${isbn}`:authorQuery?`inauthor:"${term}"`:`intitle:"${term}"`;
     const googleFallback=(authorQuery?`"${term}"`:term);
     const google=async q=>{
         const params=new URLSearchParams({q,key:googleBooksKey,printType:'books',maxResults:authorQuery?'40':'20'});
+        if(language)params.set('langRestrict',language);
         const data=await catalogResponse(`https://www.googleapis.com/books/v1/volumes?${params}`,signal);
         return (data.items||[]).filter(item=>item.volumeInfo?.title).map(({id,volumeInfo:b})=>({
-            googleId:id,title:b.title,author:b.authors?.[0]||'Невідомий',authors:b.authors||[],
+            googleId:id,language:b.language||'',title:b.title,author:b.authors?.[0]||'Невідомий',authors:b.authors||[],
             pagesTotal:b.pageCount||null,image:(b.imageLinks?.thumbnail||b.imageLinks?.smallThumbnail||'').replace(/^http:/i,'https:'),description:(b.description||'').replace(/<[^>]*>/g,''),
             genre:b.categories?.[0]||'',publishedDate:b.publishedDate||'',
             identifiers:(b.industryIdentifiers||[]).map(value=>value.identifier),source:'Google Books'
@@ -108,11 +111,20 @@ async function searchCatalogs(query,signal,onResults,mode='all'){
                 ?'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,isbn'
                 :'key,title,author_name,first_publish_year,cover_i,number_of_pages_median'
         });
+        if(language){
+            params.set('lang',language);
+            params.set('fields',params.get('fields')+',editions,editions.key,editions.language,editions.title,editions.isbn,editions.cover_i');
+        }
         if(isbn)params.set('q',`isbn:${isbn}`);
         else if(authorQuery)params.set('author',term);
         else params.set(mode==='title'?'title':'q',term);
         const data=await catalogResponse(`https://openlibrary.org/search.json?${params}`,signal);
-        return (data.docs||[]).filter(book=>book.key&&book.title).map(book=>({
+        const docs=language?(data.docs||[]).flatMap(work=>(work.editions?.docs||[])
+            .filter(item=>item.language?.includes(recommendationLanguageCodes[language])&&
+                (!isbn||item.isbn?.some(value=>canonicalIsbn(value)===isbn)))
+            .map(item=>({...work,...item,cover_i:item.cover_i||null,language}))):data.docs||[];
+        return docs.filter(book=>book.key&&book.title).map(book=>({
+            language:book.language||'',
             googleId:`openlibrary_${book.key.split('/').pop()}`,title:book.title,author:book.author_name?.[0]||'Невідомий',
             authors:book.author_name||[],pagesTotal:book.number_of_pages_median||null,
             image:book.cover_i?`https://covers.openlibrary.org/b/id/${book.cover_i}-M.jpg?default=false`:'',
@@ -126,7 +138,7 @@ async function searchCatalogs(query,signal,onResults,mode='all'){
     const scriptPenalty=book=>Number(cyrillic&&!/[а-яіїєґё]/i.test(book.title));
     function collect(){
         const seen=new Map();
-        const matches=byCatalog.flat().filter(book=>Number.isFinite(rank(book)));
+        const matches=byCatalog.flat().filter(book=>(!language||editionLanguage(book)===language)&&Number.isFinite(rank(book)));
         // A catalog can incorrectly assign one ISBN to unrelated titles.
         // Only prefer a title if independent sources agree on it.
         const sourcesByTitle=new Map();
@@ -154,8 +166,8 @@ async function searchCatalogs(query,signal,onResults,mode='all'){
             (authorQuery?0:rank(a)-rank(b))||scriptPenalty(a)-scriptPenalty(b)||Number(Boolean(b.image))-Number(Boolean(a.image))||
             (authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):0)).slice(0,30);
     }
-    const requests=isbn?[google(googleQuery),openLibrary()]:[google(googleQuery),google(googleFallback),apple(),openLibrary()];
-    if(!isbn&&!authorQuery&&cyrillic&&term.length>=3){
+    const requests=isbn?[google(googleQuery),openLibrary()]:[google(googleQuery),google(googleFallback),...(language?[]:[apple()]),openLibrary()];
+    if(language!=='ru'&&!isbn&&!authorQuery&&cyrillic&&term.length>=3){
         requests.push(ukrainianSources(term,signal),ukrainianWorks(term,signal));
     }
     const sources=await Promise.allSettled(requests.map(async (request,index)=>{
@@ -213,7 +225,7 @@ function renderSearchResults(books){
         result.innerHTML=`<img loading="lazy" decoding="async" ${book.id?libraryCoverAttributes(book):`src="${bookCover(book.image)}" onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'"`} alt="">
             <span class="min-w-0"><strong class="block truncate">${escapeHtml(book.title)}</strong>
             <span class="block truncate text-muted">${escapeHtml(book.author)}</span>
-            <small class="text-muted">${escapeHtml([book.id?formatReadingDate(book.dateFinished):book.source,book.id?'':String(book.publishedDate||'').slice(0,4),book.pagesTotal?book.pagesTotal+' с.':''].filter(Boolean).join(' · '))}</small></span>
+            <small class="text-muted">${escapeHtml([book.id?formatReadingDate(book.dateFinished):book.source,book.id?'':String(book.publishedDate||'').slice(0,4),recommendationLanguageLabels[editionLanguage(book)],book.pagesTotal?book.pagesTotal+' с.':''].filter(Boolean).join(' · '))}</small></span>
             ${existing?'<span class="in-library">У бібліотеці</span>':trashed?'<span class="in-library">У кошику</span>':''}`;
         result.onclick=()=>{
             rememberQuery();
@@ -241,6 +253,7 @@ function cancelBookSearch(){
 function resetBookSearch(){
     cancelBookSearch();
     document.getElementById('recentQueries').replaceChildren();
+    document.getElementById('catalogLanguage').value='';
     selectSearchMode('all',false);
     catalogMessage('');
     searchInput.value='';
@@ -279,7 +292,9 @@ function runBookSearch(){
     const {invalid,rank,isbn}=catalogQuery(query,mode);
     if(invalid){catalogMessage('Перевірте ISBN. Потрібен коректний номер із 10 або 13 символів.');return;}
     if(query.length<2){catalogMessage('Введіть щонайменше два символи.');return;}
-    const localResults=myLibrary.map(book=>({book,score:rank(book)})).filter(item=>Number.isFinite(item.score))
+    const language=document.getElementById('catalogLanguage').value;
+    const cacheKey=JSON.stringify([mode,language,query.toLocaleLowerCase('uk')]);
+    const localResults=myLibrary.filter(book=>!language||editionLanguage(book)===language).map(book=>({book,score:rank(book)})).filter(item=>Number.isFinite(item.score))
         .sort((a,b)=>a.score-b.score).map(item=>item.book);
     const local=localResults.slice(0,8);
     function display(results){
@@ -289,6 +304,11 @@ function runBookSearch(){
     }
     display([]);
     if(navigator.onLine===false){
+        const cached=sessionSearchResults.get(cacheKey);
+        if(cached&&display(cached)){
+            catalogMessage('Без мережі · показано збережені результати цього сеансу.',true);
+            return;
+        }
         catalogMessage(local.length?'Без мережі · показано '+local.length+' із '+localResults.length+' у бібліотеці.':'Без мережі · у вашій бібліотеці збігів немає.',true);
         return;
     }
@@ -300,8 +320,13 @@ function runBookSearch(){
         try{
             const {books,failed,partial}=await searchCatalogs(query,controller.signal,results=>{
                 if(searchController===controller)display(results);
-            },mode);
+            },mode,language);
             if(searchController!==controller)return;
+            if(books.length){
+                sessionSearchResults.delete(cacheKey);
+                sessionSearchResults.set(cacheKey,books);
+                if(sessionSearchResults.size>6)sessionSearchResults.delete(sessionSearchResults.keys().next().value);
+            }
             const count=display(books);
             if(isbn&&books.length>1)catalogMessage('Для цього ISBN є різні назви. Перевірте назву й автора перед додаванням.');
             else if(books.length&&books.every(book=>rank(book)===6))catalogMessage('Схожі збіги · перевірте назву й автора.');
@@ -385,7 +410,7 @@ function recentQueries(){
 function rememberQuery(){
     if(!currentUser||searchInput.value.trim().length<2)return;
     const query=searchInput.value.trim().slice(0,160);
-    try{localStorage.setItem(recentKey(),JSON.stringify([{query,mode:searchMode},...recentQueries().filter(row=>row.query!==query)].slice(0,8)));}catch{}
+    try{localStorage.setItem(recentKey(),JSON.stringify([{query,mode:searchMode,language:document.getElementById('catalogLanguage').value},...recentQueries().filter(row=>row.query!==query)].slice(0,8)));}catch{}
 }
 function showRecentQueries(){
     const holder=document.getElementById('recentQueries');
@@ -396,13 +421,17 @@ function showRecentQueries(){
     const clear=document.createElement('button');
     clear.textContent='Очистити історію';
     clear.onclick=()=>{
-        try{localStorage.removeItem(recentKey());holder.replaceChildren();}catch{catalogMessage('Не вдалося очистити історію.');}
+        try{sessionSearchResults.clear();localStorage.removeItem(recentKey());holder.replaceChildren();}catch{catalogMessage('Не вдалося очистити історію.');}
     };
     holder.append(clear);
-    for(const {query,mode} of rows){
+    for(const {query,mode,language} of rows){
         const button=document.createElement('button');
         button.textContent=query;
-        button.onclick=()=>{searchInput.value=query;selectSearchMode(mode);};
+        button.onclick=()=>{
+            searchInput.value=query;
+            document.getElementById('catalogLanguage').value=['uk','ru'].includes(language)?language:'';
+            selectSearchMode(mode);
+        };
         holder.append(button);
     }
 }

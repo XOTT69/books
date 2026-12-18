@@ -4,7 +4,8 @@ function calculateStats(){
     const now=todayDate().slice(0,4);
     const finished=readingWorks.filter(isCompleted);
     const dates=finished.flatMap(completionDates);
-    const years=[...new Set([now,...dates.map(date=>date.slice(0,4))])].sort().reverse();
+    const starts=myLibrary.flatMap(book=>[book.dateStarted,book.activeReread?.started,...rereads(book).map(r=>r.started)]).filter(dateValue);
+    const years=[...new Set([now,...dates.concat(starts).map(date=>date.slice(0,4))])].sort().reverse();
     const year=years.includes(selector.value)?selector.value:now;
     if(selector.dataset.years!==years.join()){
         selector.replaceChildren(...years.map(value=>new Option(value,value)));
@@ -145,6 +146,8 @@ function renderYearReview(year){
     const compare=document.createElement('p');
     compare.textContent='Завершення · '+year+' — '+summary.total+'   /   '+summary.previous+' — '+summary.previousTotal;
     box.append(heading,compare);
+    const events=yearEvents(year);
+    renderMilestones(box,events,summary);
     for(const [title,items] of [['Найчастіше читані автори',summary.authors],['Улюблені жанри',summary.genres]]){
         if(!items.length)continue;
         const label=document.createElement('strong');
@@ -162,6 +165,10 @@ function renderYearReview(year){
     activity.append(toggle);
     activity.ontoggle=()=>{
         if(!activity.open||activity.childElementCount>1)return;
+        const output=document.createElement('div');
+        output.className='day-books';
+        output.setAttribute('aria-live','polite');
+        activity.append(output);
         for(let i=1;i<=12;i++){
             const mm=String(i).padStart(2,'0');
             const days=new Date(Date.UTC(Number(year),i,0)).getUTCDate();
@@ -170,11 +177,36 @@ function renderYearReview(year){
             const name=document.createElement('span');
             name.textContent=monthName(mm);
             month.append(name);
+            for(const text of ['Пн','Вт','Ср','Чт','Пт','Сб','Нд']){
+                const weekday=document.createElement('small');
+                weekday.textContent=text;
+                month.append(weekday);
+            }
             for(let j=1;j<=days;j++){
                 const date=year+'-'+mm+'-'+String(j).padStart(2,'0');
-                const day=document.createElement('span');
+                const entries=events.get(date);
+                const day=document.createElement(entries?'button':'span');
                 day.textContent=j;
-                day.classList.toggle('active',summary.days.has(date));
+                if(j===1)day.style.gridColumnStart=String((new Date(date).getUTCDay()+6)%7+1);
+                if(entries){
+                    day.className='active';
+                    day.setAttribute('aria-pressed','false');
+                    day.onclick=()=>{
+                        const open=day.getAttribute('aria-pressed')!=='true';
+                        activity.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+                        output.replaceChildren();
+                        if(!open)return;
+                        day.setAttribute('aria-pressed','true');
+                        month.after(output);
+                        output.append(formatReadingDate(date));
+                        for(const {label,book,finish} of entries){
+                            const item=document.createElement('button');
+                            item.textContent=label+' · '+book.title;
+                            item.onclick=()=>showLibraryBook(book.id,finish);
+                            output.append(item);
+                        }
+                    };
+                }
                 day.setAttribute('aria-label',formatReadingDate(date)+(summary.days.has(date)?' · запис':''));
                 month.append(day);
             }
@@ -217,4 +249,82 @@ function storyCanvas(summary){
     if(summary.authors.length){line('Найчастіше читали',1510,43,true);line(summary.authors[0].name,1615,66);}
     line('✦',1740,52,true);
     return canvas;
+}
+
+// Dates are calendar days. Count a completion only once per work, even if
+// several restored records refer to the same finished date.
+function yearEvents(year){
+    const events=new Map();
+    function add(day,event){
+        if(!dateValue(day).startsWith(year))return;
+        if(!events.has(day))events.set(day,[]);
+        events.get(day).push(event);
+    }
+    for(const work of readingWorks){
+        const starts=new Set();
+        for(const book of work.records){
+            for(const session of [{started:book.dateStarted,finished:book.dateFinished},...rereads(book),book.activeReread]){
+                if(!session?.started||starts.has(session.started))continue;
+                starts.add(session.started);
+                add(session.started,{book,label:'Початок',finish:dateValue(session.finished)});
+            }
+        }
+        const byEnd=new Map(readingStartsByCompletion(work.records));
+        for(const {book,date,label} of datedReadings(work)){
+            const candidates=byEnd.get(date);
+            const start=candidates?.size===1?[...candidates][0]:null;
+            const days=start?(Date.parse(date)-Date.parse(start))/86400000+1:0;
+            add(date,{book,finish:date,label:'Завершено · '+label.toLowerCase(),days,pages:Number(book.pagesTotal)});
+        }
+    }
+    return events;
+}
+function renderMilestones(box,events,summary){
+    const months=new Map();
+    let pages=0,days=0,count=0,longest=0;
+    for(const [date,items] of events){
+        for(const event of items){
+            if(!Object.hasOwn(event,'days'))continue;
+            const month=date.slice(5,7);
+            months.set(month,(months.get(month)||0)+1);
+            if(!Number.isFinite(event.pages)||event.pages<=0)continue;
+            longest=Math.max(longest,event.pages);
+            if(!event.days)continue;
+            days+=event.days;
+            pages+=event.pages;
+            count++;
+        }
+    }
+    const panel=document.createElement('div');
+    panel.className='milestones';
+    function metric(name,value){
+        const tile=document.createElement('div');
+        const strong=document.createElement('strong');
+        strong.textContent=value;
+        tile.append(name,strong);
+        panel.append(tile);
+    }
+    if(months.size){
+        const [month,n]=[...months].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0];
+        metric('Найбільше завершень',monthName(month)+' · '+n);
+        metric('Місяців із завершеннями',months.size+' із 12');
+    }
+    if(longest)metric('Найдовша книга',longest+' стор.');
+    if(days)metric('Середній темп',(pages/days).toLocaleString('uk-UA',{maximumFractionDigits:1})+' стор./день');
+    if(!months.size)return;
+    const note=document.createElement('small');
+    note.textContent=days?'Темп за '+count+' чит. · сторінки поділено на суму календарних днів кожного читання, включно з першим і останнім.':'Для темпу потрібні обидві дати та кількість сторінок.';
+    box.append(panel,note);
+    const badges=[summary.unique>=1?'Перша книга року':'',summary.repeats?'Повернення до улюбленого':'',months.size===12?'Читання щомісяця':'',longest>=500?'500+ сторінок':''].filter(Boolean);
+    if(badges.length){
+        const row=document.createElement('p');
+        row.className='reading-badges';
+        row.setAttribute('aria-label','Досягнення року');
+        for(const text of badges){
+            const item=document.createElement('span');
+            item.textContent='✦ '+text;
+            row.append(item);
+        }
+        box.append(row);
+    }
 }
