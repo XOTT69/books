@@ -1,18 +1,24 @@
-const CACHE_NAME = 'chitayko-v29';
+const CACHE_NAME = 'chitayko-v33';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html', ROOT).href;
 const STATIC_ASSETS = [
     './',
     'index.html',
-    'book-tools.js?v=29',
-    'reading-tools.js?v=29',
-    'app.js?v=29',
-    'library.css?v=29',
-    'utilities.css?v=29',
-    'manifest.json?v=29',
+    'book-tools.js?v=33',
+    'reading-tools.js?v=33',
+    'library-storage.js?v=33',
+    'library-insights.js?v=33',
+    'catalog.js?v=33',
+    'app.js?v=33',
+    'library.css?v=33',
+    'utilities.css?v=33',
+    'manifest.json?v=33',
     'icon-192.png'
 ].map(path => new URL(path, ROOT).href);
 const DEPENDENCIES = [
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js',
+    'https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js',
     'https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js',
     'https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js',
     'https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js',
@@ -24,7 +30,14 @@ self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
         await cache.addAll(STATIC_ASSETS);
-        await Promise.allSettled(DEPENDENCIES.map(url => cache.add(url)));
+        await Promise.all(DEPENDENCIES.map(async url => {
+            try { await cache.add(url); }
+            catch (error) {
+                const previous = await caches.match(url);
+                if (previous) await cache.put(url, previous);
+                else if (url.includes('firebasejs/') || url.includes('localforage/')) throw error;
+            }
+        }));
         await self.skipWaiting();
     })());
 });

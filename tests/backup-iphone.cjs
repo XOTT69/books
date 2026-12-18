@@ -24,7 +24,7 @@ async function verify(browser,device,url){
             store.clear();
             for(const date of ['2018-09-25','2024-08-18','2026-11-10']){
                 store.set(date,{title:'Тестова книга',author:'Автор',status:'finished',dateFinished:date,
-                    review:'Нотатка '+date,highlights:[{text:'Цитата '+date}],shelfIds:['known-modern']});
+                    rating:date.startsWith('2024')?5:3,review:'Нотатка '+date,highlights:[{text:'Цитата '+date}],shelfIds:['known-modern']});
             }
             store.set('bin',{title:'Збережений кошик',deletedAt:123,status:'planned',review:'У кошику'});
             loginFixture({uid:'fixture'});
@@ -38,6 +38,18 @@ async function verify(browser,device,url){
         await page.evaluate(()=>{
             store.clear();profile.shelfCatalog={};profile.shelfNames=[];publishProfile();publishLibrary();
         });
+        await page.evaluate(async()=>{
+            await snapshotQueue;
+            await localforage.removeItem(dailyBackupKey('fixture',todayDate()));
+            lastDailyKey=null;
+            pendingImport={running:true};
+            store.set('partial',{title:'Проміжний запис',status:'planned'});
+            publishLibrary();
+            await snapshotQueue;
+            store.clear();publishLibrary();
+            pendingImport=null;
+        });
+        assert.equal(await page.evaluate(()=>lastDailyKey),null);
         async function restore(data){
             const chooser=page.waitForEvent('filechooser');
             await page.evaluate(()=>importLibrary(true));
@@ -51,15 +63,101 @@ async function verify(browser,device,url){
             await page.evaluate(()=>closeLibraryTools());
         }
         await restore(payload);
+        assert.deepEqual(await page.evaluate(async()=>{
+            await snapshotQueue;
+            return (await localforage.getItem(dailyBackupKey('fixture',todayDate()))).records;
+        }),JSON.parse(payload).records);
         assert.deepEqual(await page.evaluate(()=>[...store]),source);
         assert.equal(await page.evaluate(()=>profile.shelfCatalog['known-modern'].name),'Сучасна');
+        await context.setOffline(true);
+        await page.locator('#offlineNotice').waitFor();
+        assert.deepEqual(await page.evaluate(async()=>{
+            const partial=snapshot();
+            partial.docs=partial.docs.slice(0,1);
+            partial.metadata={fromCache:true};
+            publishSnapshot(partial);
+            const cached=await localforage.getItem('library_cache_fixture');
+            return [libraryReady,myLibrary.length,trashedBooks.length,cached.length,calendarEvents().length];
+        }),[false,3,1,4,3]);
+        await page.evaluate(()=>publishSnapshot({...snapshot(),docChanges:()=>[]}));
+        assert.equal(await page.evaluate(()=>libraryReady),true);
+        await context.setOffline(false);
+        await page.locator('#offlineNotice').waitFor({state:'hidden'});
+        assert.deepEqual(await page.evaluate(async()=>{
+            const id='2018-09-25';
+            const original=Uint8Array.of(1,2).buffer;
+            const replacement=Uint8Array.of(3,4).buffer;
+            await storeEpub(currentUser,id,original);
+            await storeEpub(currentUser,id,replacement,await localEpub(currentUser,id));
+            await refreshLocalEpubs();
+            return [Array.from(new Uint8Array(await localEpub(currentUser,id))),
+                Array.from(new Uint8Array(await localEpub(currentUser,id,true))),
+                Boolean(await localEpub({uid:'other'},id)),Boolean(await localEpub(currentUser,'legacy')),
+                previousEpubIds.has(id)];
+        }),[[3,4],[1,2],false,true,true]);
         await page.locator('#tab_finished').tap();
         for(const [date,book] of source.slice(0,3)){
             await page.locator('article[data-finished="'+date+'"] .book-card-main').tap();
+            assert.equal(await page.locator('#readingTimeline .history-entry').count(),3);
             assert.equal(await page.locator('#detailsContent textarea').inputValue(),book.review);
             assert.ok((await page.locator('#detailsContent').innerText()).includes(book.highlights[0].text));
             await page.getByRole('button',{name:'Закрити картку'}).tap();
         }
+        await require('./organization.cjs')(page);
+        await require('./insights.cjs')(page);
+        await require('./catalog.cjs')(page);
+        await require('./mobile.cjs')(page);
+        const cards=page.locator('#myBooksContainer article');
+        const dates=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.dataset.finished));
+        assert.equal(await page.evaluate(()=>{
+            const original=document.querySelector('article[data-finished="2024-08-18"]');
+            store.set('older',{title:'Інша книга',status:'finished',dateFinished:'2021-01-01'});
+            publishLibrary();
+            const order=[...document.querySelectorAll('.library-year')].map(el=>el.textContent);
+            store.delete('older');
+            publishLibrary();
+            return original.isConnected&&order.join(',')==='2026,2024,2021,2018';
+        }),true);
+        await page.locator('#finishedRating').selectOption('5');
+        assert.deepEqual(await dates(),['2024-08-18']);
+        await page.locator('#resetFilters').tap();
+        for(const term of ['Цитата 2024','Нотатка 2024']){
+            await page.locator('#librarySearchInput').fill(term);
+            await page.waitForFunction(()=>document.querySelectorAll('#myBooksContainer article').length===1);
+            assert.deepEqual(await dates(),['2024-08-18']);
+            await page.locator('#resetFilters').tap();
+        }
+        await page.evaluate(()=>{openReadingCalendar();calendarMonth='2024-08';renderReadingCalendar();});
+        await page.locator('.calendar-book').tap();
+        const editor=page.locator('#detailsContent textarea');
+        assert.equal(await editor.inputValue(),'Нотатка 2024-08-18');
+        assert.ok((await page.locator('#readingTimeline [aria-current=date]').innerText()).includes('2024'));
+        await editor.fill('З календаря');
+        await page.waitForFunction(()=>store.get('2024-08-18').review==='З календаря');
+        assert.equal(await page.evaluate(()=>store.get('2018-09-25').review),'Нотатка 2018-09-25');
+        assert.equal(await page.evaluate(()=>store.get('2026-11-10').review),'Нотатка 2026-11-10');
+        await page.evaluate(()=>{store.get('2024-08-18').review='Інший пристрій';publishLibrary();});
+        await editor.fill('Нова чернетка');
+        await page.evaluate(()=>closeAllSheets());
+        await page.locator('article[data-finished="2024-08-18"] .book-card-main').tap();
+        assert.equal(await editor.inputValue(),'Нова чернетка');
+        await page.getByRole('button',{name:'Зберегти',exact:true}).last().tap();
+        await page.locator('.review-status details').waitFor();
+        assert.equal(await page.evaluate(()=>store.get('2024-08-18').review),'Інший пристрій');
+        await page.evaluate(()=>closeAllSheets());
+        assert.equal(await page.evaluate(async()=>{
+            await snapshotQueue;
+            const backup=await localforage.getItem(dailyBackupKey('fixture',todayDate()));
+            return backup.records.find(record=>record.id==='2024-08-18').review;
+        }),'Нотатка 2024-08-18');
+        await page.evaluate(()=>{
+            store.set('unknown',{title:'Старий запис',status:'old'});
+            publishLibrary();
+        });
+        await page.locator('#tab_all').tap();
+        assert.equal(await page.locator('article[data-id=unknown]').count(),1);
+        await page.evaluate(()=>{store.delete('unknown');publishLibrary();});
+        await page.locator('#tab_finished').tap();
         await page.evaluate(()=>{
             store.get('2018-09-25').review='Новіша нотатка';
             store.set('extra',{title:'Інша книга',status:'planned'});
@@ -110,6 +208,28 @@ async function verify(browser,device,url){
             return store.get('2024-08-18').timeSpent;
         });
         assert.equal(tracked,35);
+        await page.evaluate(()=>{
+            store.get('2024-08-18').title='Тестова книга';
+            store.get('2018-09-25').rereads=[{finished:'2024-08-18'},{started:'2026-11-08',finished:'2026-11-10'}];
+            store.get('2024-08-18').mergedInto='2018-09-25';
+            publishLibrary();
+            showLibraryBook('2018-09-25');
+        });
+        assert.equal(await page.locator('#readingTimeline .history-entry').count(),3);
+        await page.locator('.timeline-link[data-date="2026-11-10"]').tap();
+        assert.equal(await editor.inputValue(),'Нотатка 2026-11-10');
+        assert.equal(await page.locator('#readingTimeline .history-entry').count(),3);
+        await page.evaluate(()=>{closeAllSheets();moveBookToTrash('2024-08-18');});
+        assert.equal(await page.evaluate(()=>trashedBooks.length),2);
+        await page.evaluate(()=>restoreBook('2024-08-18'));
+        assert.deepEqual(await dates(),['2026-11-10','2024-08-18','2018-09-25']);
+        assert.equal(await page.evaluate(()=>store.get('2024-08-18').review),'Нотатка 2024-08-18');
+        await page.evaluate(()=>{
+            const set=Storage.prototype.setItem;
+            Storage.prototype.setItem=()=>{throw Error('Storage full');};
+            try{publishLibrary();}finally{Storage.prototype.setItem=set;}
+        });
+        assert.equal(await cards.count(),3);
         const perf=await page.evaluate(()=>{
             const stats=[];
             for(const count of [100,500,1000]){

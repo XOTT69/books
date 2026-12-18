@@ -36,7 +36,7 @@ function applyFields(record,fields){
     }
 }
 const ref=id=>({id,collection:()=>collection,
-    onSnapshot(callback){onProfile=callback;callback(profileSnapshot());return ()=>{onProfile=null;};},
+    onSnapshot(options,callback){onProfile=callback;callback(profileSnapshot());return ()=>{onProfile=null;};},
     get:async()=>id==='fixture'?profileSnapshot():({exists:store.has(id),data:()=>structuredClone(store.get(id))}),
     async set(fields,options){
         if(id!=='fixture'){
@@ -74,8 +74,14 @@ const firestore={enablePersistence:async()=>{},collection:()=>collection,
     }};
 window.firebase={initializeApp(){},auth:()=>({onAuthStateChanged:callback=>window.loginFixture=callback}),firestore:()=>firestore};
 window.firebase.firestore.FieldValue=fieldValue;
-window.localforage={keys:async()=>['epub_reading','epub_legacy'],getItem:async()=>null,setItem:async()=>{}};
+const deviceFiles=new Map([['epub_reading',true],['epub_legacy',true]]);
+window.localforage={
+    keys:async()=>[...deviceFiles.keys()],
+    getItem:async key=>structuredClone(deviceFiles.get(key)),
+    setItem:async(key,value)=>deviceFiles.set(key,structuredClone(value)),
+    removeItem:async key=>deviceFiles.delete(key)
+};
 window.alert=message=>{throw new Error(message);};
 window.Chart=function(){this.destroy=()=>{};};
 Object.assign(window,{store,profile,snapshot,profileSnapshot,writes,
-    failLibrary:()=>onLibraryError(Error('Offline test')),publishLibrary:()=>onLibrary(snapshot()),publishProfile:()=>onProfile(profileSnapshot())});
+    publishSnapshot:value=>onLibrary(value),failLibrary:()=>onLibraryError(Error('Offline test')),publishLibrary:()=>onLibrary(snapshot()),publishProfile:()=>onProfile(profileSnapshot())});
