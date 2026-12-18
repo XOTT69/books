@@ -84,4 +84,4 @@ window.localforage={
 window.alert=message=>{throw new Error(message);};
 window.Chart=function(){this.destroy=()=>{};};
 Object.assign(window,{store,profile,snapshot,profileSnapshot,writes,
-    failLibrary:()=>onLibraryError(Error('Offline test')),publishLibrary:()=>onLibrary(snapshot()),publishProfile:()=>onProfile(profileSnapshot())});
+    publishSnapshot:value=>onLibrary(value),failLibrary:()=>onLibraryError(Error('Offline test')),publishLibrary:()=>onLibrary(snapshot()),publishProfile:()=>onProfile(profileSnapshot())});

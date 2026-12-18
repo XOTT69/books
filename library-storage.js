@@ -23,14 +23,31 @@ function downloadBackup(file,date){
     downloadFile(blob,'chytayko_'+date+'.json');
 }
 
-async function exportEpub(id){
+function epubPrefix(user){
+    return 'chytayko-epub:'+encodeURIComponent(user.uid)+':';
+}
+
+async function localEpub(user,id,previous=false){
+    const key=epubPrefix(user)+encodeURIComponent(id);
+    if(previous)return localforage.getItem('previous:'+key);
+    // Earlier releases stored only the book ID. Leave original files intact.
+    return (await localforage.getItem(key))??localforage.getItem('epub_'+id);
+}
+
+async function storeEpub(user,id,data,original){
+    const key=epubPrefix(user)+encodeURIComponent(id);
+    if(original)await localforage.setItem('previous:'+key,original);
+    await localforage.setItem(key,data);
+}
+
+async function exportEpub(id,previous=false){
     const book=libraryBook(id);
     const user=currentUser;
     if(!book)return;
-    const data=await localforage.getItem('epub_'+id).catch(()=>null);
+    const data=await localEpub(user,id,previous).catch(()=>null);
     if(user!==currentUser)return;
     if(!data){alert('Не вдалося прочитати файл на пристрої.');return;}
-    downloadFile(new Blob([data],{type:'application/epub+zip'}),book.lastFileName||book.title+'.epub');
+    downloadFile(new Blob([data],{type:'application/epub+zip'}),previous?book.title+'-попередня.epub':book.lastFileName||book.title+'.epub');
 }
 
 function exportLibrary(){

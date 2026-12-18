@@ -69,6 +69,32 @@ async function verify(browser,device,url){
         }),JSON.parse(payload).records);
         assert.deepEqual(await page.evaluate(()=>[...store]),source);
         assert.equal(await page.evaluate(()=>profile.shelfCatalog['known-modern'].name),'Сучасна');
+        await context.setOffline(true);
+        await page.locator('#offlineNotice').waitFor();
+        assert.deepEqual(await page.evaluate(async()=>{
+            const partial=snapshot();
+            partial.docs=partial.docs.slice(0,1);
+            partial.metadata={fromCache:true};
+            publishSnapshot(partial);
+            const cached=await localforage.getItem('library_cache_fixture');
+            return [libraryReady,myLibrary.length,trashedBooks.length,cached.length,calendarEvents().length];
+        }),[false,3,1,4,3]);
+        await page.evaluate(()=>publishSnapshot({...snapshot(),docChanges:()=>[]}));
+        assert.equal(await page.evaluate(()=>libraryReady),true);
+        await context.setOffline(false);
+        await page.locator('#offlineNotice').waitFor({state:'hidden'});
+        assert.deepEqual(await page.evaluate(async()=>{
+            const id='2018-09-25';
+            const original=Uint8Array.of(1,2).buffer;
+            const replacement=Uint8Array.of(3,4).buffer;
+            await storeEpub(currentUser,id,original);
+            await storeEpub(currentUser,id,replacement,await localEpub(currentUser,id));
+            await refreshLocalEpubs();
+            return [Array.from(new Uint8Array(await localEpub(currentUser,id))),
+                Array.from(new Uint8Array(await localEpub(currentUser,id,true))),
+                Boolean(await localEpub({uid:'other'},id)),Boolean(await localEpub(currentUser,'legacy')),
+                previousEpubIds.has(id)];
+        }),[[3,4],[1,2],false,true,true]);
         await page.locator('#tab_finished').tap();
         for(const [date,book] of source.slice(0,3)){
             await page.locator('article[data-finished="'+date+'"] .book-card-main').tap();
@@ -79,6 +105,15 @@ async function verify(browser,device,url){
         }
         const cards=page.locator('#myBooksContainer article');
         const dates=()=>cards.evaluateAll(nodes=>nodes.map(node=>node.dataset.finished));
+        assert.equal(await page.evaluate(()=>{
+            const original=document.querySelector('article[data-finished="2024-08-18"]');
+            store.set('older',{title:'Інша книга',status:'finished',dateFinished:'2021-01-01'});
+            publishLibrary();
+            const order=[...document.querySelectorAll('.library-year')].map(el=>el.textContent);
+            store.delete('older');
+            publishLibrary();
+            return original.isConnected&&order.join(',')==='2026,2024,2021,2018';
+        }),true);
         await page.locator('#finishedRating').selectOption('5');
         assert.deepEqual(await dates(),['2024-08-18']);
         await page.locator('#resetFilters').tap();

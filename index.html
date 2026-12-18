@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=30">
+    <link rel="manifest" href="manifest.json?v=31">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=30">
+    <link rel="stylesheet" href="utilities.css?v=31">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=30">
+    <link rel="stylesheet" href="library.css?v=31">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -118,6 +118,7 @@
     <!-- APP -->
     <div id="appScreen" class="app-shell hidden">
 
+        <p id="offlineNotice" class="text-muted text-sm mb-2" role="status" hidden></p>
         <!-- Welcome (first time) -->
         <div id="welcomeScreen" class="hidden fade-in mb-6">
             <div class="welcome-card">
@@ -232,7 +233,7 @@
                 <button type="button" onclick="openLibraryTools('duplicates')" class="w-full p-4 card text-left font-bold text-sm">Повторні записи</button>
                 <button onclick="importLibrary(true)" class="w-full p-4 card text-left font-bold text-sm">Відновити копію ЧитайКо</button>
                 <button onclick="importLibrary()" class="w-full p-4 card text-left font-bold text-sm text-blue-600">Імпортувати та об’єднати книги</button>
-                <button onclick="clearAppCache()" class="w-full p-4 card text-left font-bold text-sm text-primary-600">🔄 Очистити кеш</button>
+                <button onclick="refreshApp(this)" class="w-full p-4 card text-left font-bold text-sm text-primary-600">🔄 Перевірити оновлення</button>
                 <button onclick="logout()" class="w-full p-4 card text-left font-bold text-sm text-red-500">🚪 Вийти</button>
             </div>
         </div>
@@ -334,13 +335,14 @@
             }
             return scriptLoads.get(src);
         }
-        async function loadReaderDeps(){await Promise.all([loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js'),loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js')]);}
+        async function loadReaderDeps(){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js');
+            await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadChartJS(){await loadScript('https://cdn.jsdelivr.net/npm/chart.js');}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=30"></script>
-    <script defer src="reading-tools.js?v=30"></script>
-    <script defer src="library-storage.js?v=30"></script>
-    <script defer src="app.js?v=30"></script>
+    <script defer src="book-tools.js?v=31"></script>
+    <script defer src="reading-tools.js?v=31"></script>
+    <script defer src="library-storage.js?v=31"></script>
+    <script defer src="app.js?v=31"></script>
 </body>
 </html>
