@@ -80,6 +80,7 @@ async function verify(browser,device,url){
             return [...store];
         });
         await require('./life.cjs')(page);
+        await require('./v38.cjs')(page);
         const download=page.waitForEvent('download');
         await page.evaluate(()=>exportLibrary());
         const file=await download;
@@ -231,16 +232,16 @@ async function verify(browser,device,url){
         await page.getByRole('button',{name:'Редагувати книгу'}).tap();
         await page.locator('#editTitle').fill('Уточнена назва');
         await page.evaluate(()=>{
-            window.originalWrite=updateBookInFirestore;
+            window.originalWrite=db.runTransaction;
             window.alert=message=>window.lastAlert=message;
-            updateBookInFirestore=async()=>{throw Error('Test write failure');};
+            db.runTransaction=async()=>{throw Error('Test write failure');};
         });
         await page.locator('#editContent button').first().tap();
         assert.ok(await page.locator('#editContent').isVisible());
         assert.equal(await page.locator('#editTitle').inputValue(),'Уточнена назва');
         assert.equal(await page.evaluate(()=>store.get('2024-08-18').title),'Тестова книга');
         assert.match(await page.evaluate(()=>lastAlert),/не збережено/);
-        await page.evaluate(()=>{updateBookInFirestore=originalWrite;});
+        await page.evaluate(()=>{db.runTransaction=originalWrite;});
         await page.locator('#editContent button').first().tap();
         assert.equal(await page.evaluate(()=>store.get('2024-08-18').title),'Уточнена назва');
         assert.equal(await page.evaluate(()=>store.get('2024-08-18').review),'Нотатка 2024-08-18');

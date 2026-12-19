@@ -11,6 +11,7 @@ async function updateCheckpoint(user){
     const ids=new Set(records.map(b=>b.id));
     if(ids.size!==records.length||!dataEquals(previous,records)||missing.some(b=>!ids.has(b.id))||
         !file.records.every(validBackupBook))throw Error('Check data');
+    verifyCopy(file,user);
     const key=updateCopyKey(user.uid);
     await localforage.setItem(key,file);
     if(!dataEquals(await localforage.getItem(key),file)||!ready()||!dataEquals(libraryBackup(),file))throw Error('Snapshot changed');

@@ -15,6 +15,7 @@ function lifePanel(title){
     libraryToolsView={mode:'life'};
     const holder=document.getElementById('libraryToolsContent');
     const root=lifeNode('div',null,'life-stack');
+    holder.firstElementChild?.cancel?.();
     holder.replaceChildren(root);
     document.getElementById('libraryToolsTitle').textContent=title;
     holder.parentElement.scrollTop=0;
@@ -156,6 +157,7 @@ function openDay(){
     const today=todayDate(),month=today.slice(0,7),year=today.slice(0,4);
     const events=calendarEvents();
     const count=prefix=>readingWorks.filter(b=>completionDates(b).some(d=>d.startsWith(prefix))).length;
+    root.append(lifeButton('Що почитати сьогодні?',openMood));
     const now=myLibrary.find(b=>b.status==='reading');
     root.append(lifeNode('small',formatReadingDate(today),'text-muted'));
     if(now)root.append(lifeButton('Читаю · '+now.title+' · с. '+currentPages(now),()=>showLibraryBook(now.id)));
@@ -323,6 +325,7 @@ function setupTastes(){
     const levels=[['','Будь-який рівень'],['1','Легкий акцент'],['2','Помітна лінія'],['3','У центрі сюжету']];
     function draw(){
         form.replaceChildren(lifeNode('small','Для добірки «Вам може сподобатися». Рівні приблизні, за описом і жанром. Достатньо одного сюжету. Якщо вибрати статус серії, книги з невідомим статусом не показуємо.','text-muted'));
+        moodFields(form);
         for(const [key,[label]] of Object.entries(tasteHints)){
             const field=lifeNode('label',label,'taste-check');
             const box=lifeNode('input');
@@ -354,6 +357,7 @@ function setupTastes(){
 function tasteReason(book){
     const text=[book.title,book.description,book.genre].join(' ').toLowerCase();
     const reasons=[];
+    if(skipTopic(book)||!moodMatches(text,reasons))return null;
     const selected=Object.entries(tasteHints).filter(([key])=>tastes[key]);
     if(selected.length){
         const hit=selected.find(([,hint])=>hint[2].test(text));

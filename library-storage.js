@@ -88,8 +88,8 @@ async function showDailyCopies(user){
         const file=await localforage.getItem(key).catch(()=>null);
         if(user===currentUser)chooseBackupBook(file);
     });
-    for(const key of [updateCopyKey(user.uid),'previousVersion37:'+user.uid]){
-        if(available.includes(key))holder.append(single(key,key.startsWith('preUpdate')?'Одна книга до оновлення':'Одна книга з попередньої версії'));
+    for(const key of [updateCopyKey(user.uid),'previousVersion38:'+user.uid,'previousVersion37:'+user.uid]){
+        if(available.includes(key))holder.append(single(key,key.startsWith('preUpdate')?'Одна книга до оновлення':key.startsWith('previousVersion38')?'Одна книга до v38':'Одна книга до v37'));
     }
     if(!keys.length)return;
     const details=document.createElement('details');
@@ -124,16 +124,23 @@ function saveDailyCopy(){
     lastDailyKey=key;
     const file=libraryBackup();
     snapshotQueue=snapshotQueue.then(async()=>{
-        if(!await localforage.getItem(key)){
+        const previous=await localforage.getItem(key);
+        if(user!==currentUser)return;
+        if(!previous){
+            verifyCopy(file,user);
             await localforage.setItem(key,file);
+        }
+        const verified=verifyCopy(await localforage.getItem(key),user,previous||file);
+        document.getElementById('verifiedCopy').textContent='Пробне відновлення пройдено · записів '+verified.count+' · читань '+verified.readings;
+        if(!previous){
             const keys=(await localforage.keys()).filter(k=>k.startsWith(dailyBackupKey(user.uid,''))).sort().reverse();
-            for(const expired of keys.slice(7))await localforage.removeItem(expired);
+            for(const expired of keys.slice(30))await localforage.removeItem(expired);
         }
         await showDailyCopies(user);
     }).catch(error=>{
         console.warn(error);
         if(lastDailyKey===key)lastDailyKey=null;
-        if(currentUser===user)document.getElementById('dailyCopies').textContent='Не вдалося створити локальну копію. Завантажте JSON.';
+        if(currentUser===user)document.getElementById('verifiedCopy').textContent='Не вдалося створити локальну копію. Завантажте JSON.';
     });
 }
 

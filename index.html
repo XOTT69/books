@@ -6,10 +6,10 @@
     <title>ЧитайКо</title>
     <link rel="icon" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="manifest" href="manifest.json?v=37">
+    <link rel="manifest" href="manifest.json?v=38">
     <meta name="theme-color" content="#fffbfc">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <link rel="stylesheet" href="utilities.css?v=37">
+    <link rel="stylesheet" href="utilities.css?v=38">
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
@@ -82,7 +82,7 @@
         /* Welcome */
         .welcome-card{background:#fff;border:1px solid #e4e4e7;border-radius:22px;padding:24px;text-align:center}
     </style>
-    <link rel="stylesheet" href="library.css?v=37">
+    <link rel="stylesheet" href="library.css?v=38">
 </head>
 <body class="bg-surface font-sans text-slate-900 antialiased">
 
@@ -119,6 +119,7 @@
     <div id="appScreen" class="app-shell hidden">
 
         <p id="offlineNotice" class="text-muted text-sm mb-2" role="status" hidden></p>
+        <button id="readingWarning" class="secondary-button" hidden></button>
         <button id="missingNotice" class="secondary-button" hidden></button>
         <!-- Welcome (first time) -->
         <div id="welcomeScreen" class="hidden fade-in mb-6">
@@ -202,6 +203,7 @@
                     <option value="ru">Російська</option>
                 </select></label>
                 <button type="button" class="secondary-button" onclick="openLibraryTools('recommendation-settings')">Мої жанри</button>
+                <button class="author-watch" onclick="authorPanel()">♡ Мої автори</button>
             </div>
             <details class="taste card"><summary>Сюжети й настрій</summary><form id="tasteForm" class="life-stack"></form></details>
             <div class="recommendation-tabs" id="recTabs" role="group" aria-label="Жанри рекомендацій"></div>
@@ -254,7 +256,8 @@
             <div class="space-y-2 mb-8">
                 <section class="card p-4 preferences34">
                     <h3>Вигляд бібліотеки</h3>
-                    <label>Акцент<select id="pref-accent" onchange="setAppearance(true)"><option value="rose">Ніжно-рожевий</option><option value="lilac">Бузок</option><option value="sage">Шавлія</option><option value="sky">Небо</option></select></label>
+                    <label>Акцент<select id="pref-accent" onchange="setAppearance(true)"><option value="rose">Ніжно-рожевий</option><option value="powder">Пудровий</option><option value="milk">Молочний</option><option value="lilac">Лаванда</option><option value="sage">Шавлія</option><option value="sky">Небо</option></select></label>
+                    <button class="secondary-button" onclick="appIcons()">Іконки для iPhone</button>
                     <label>Картки<select id="pref-density" onchange="setAppearance(true)"><option value="normal">Звичайні</option><option value="small">Компактні</option><option value="large">Великі</option></select></label>
                 </section>
                 <button onclick="toggleAppTheme()" class="w-full p-4 card flex justify-between items-center"><span class="font-bold text-sm">Тема оформлення</span><span class="text-xl">🌓</span></button>
@@ -262,9 +265,12 @@
                 <section class="card p-4 text-sm">
                     <h3 class="font-bold">Стан бібліотеки</h3>
                     <p id="libraryCounts"></p>
+                    <button class="secondary-button" onclick="missingCovers()">Знайти відсутні обкладинки</button>
                     <div id="retrySync" hidden><p class="text-muted text-sm" role="status">Полиці не синхронізовано. Хмарна копія очікує на доступ до профілю.</p><button class="secondary-button" onclick="retryLibrarySync()">Повторити синхронізацію полиць</button></div>
                     <p id="librarySync" class="text-muted text-sm" role="status"></p>
                     <div id="integrityState" role="status"></div>
+                    <p id="verifiedCopy" role="status" class="text-muted text-xs"></p>
+                    <p class="text-muted text-xs">На пристрої зберігаються копії за останні 30 днів використання, поки вистачає місця. Попередні версії запису доступні в картці книги.</p>
                     <div id="dailyCopies"></div>
                     <label class="enrich-pref"><input type="checkbox" id="enrichEnabled" onchange="saveEnrichment(this)"> Доповнювати картки з каталогів</label>
                     <p class="text-muted text-xs">Під час відкриття книги без опису або обкладинки каталоги отримають назву чи ISBN. Збережене не зміниться.</p>
@@ -304,15 +310,21 @@
     <div id="readerOverlay">
         <div class="reader-controls relative">
             <button onclick="closeReader()" class="font-bold text-red-500 bg-red-50 px-4 py-2 rounded-xl text-sm active:scale-95">✕</button>
-            <div class="flex flex-col items-center max-w-[50%]"><div id="readerTitle" class="text-xs font-bold truncate text-muted w-full text-center">Книга</div><div id="readerTimer" class="text-[10px] font-mono font-bold text-slate-400 tracking-widest mt-0.5">00:00</div></div>
+            <div class="flex flex-col items-center max-w-[50%]"><div id="readerTitle" class="text-xs font-bold truncate text-muted w-full text-center">Книга</div><div id="readerTimer" class="text-[10px] font-mono font-bold text-slate-400 tracking-widest mt-0.5">00:00</div><small id="readerSync" role="status"></small></div>
             <button onclick="toggleReaderSettings()" class="font-bold text-slate-600 bg-slate-100 px-3 py-2 rounded-xl text-sm active:scale-95">⚙️</button>
             <div id="readerSettingsMenu" class="hidden absolute top-16 right-4 w-52 bg-white shadow-2xl rounded-2xl p-4 border border-slate-100 space-y-4 z-50 fade-in">
                 <div><p class="text-[10px] font-bold uppercase text-muted mb-2">Розмір</p><div class="flex gap-2"><button onclick="changeFontSize(-10)" class="flex-1 bg-slate-100 py-2 rounded-xl font-bold active:scale-95">A-</button><button onclick="changeFontSize(10)" class="flex-1 bg-slate-100 py-2 rounded-xl font-bold active:scale-95">A+</button></div></div>
-                <div><p class="text-[10px] font-bold uppercase text-muted mb-2">Тема</p><div class="flex gap-3 justify-between"><button onclick="changeReaderTheme('light')" class="size-9 rounded-full bg-[#f8fafc] border-2 border-slate-200 active:scale-90"></button><button onclick="changeReaderTheme('sepia')" class="size-9 rounded-full bg-[#f4ecd8] border-2 border-slate-200 active:scale-90"></button><button onclick="changeReaderTheme('dark')" class="size-9 rounded-full bg-[#0f172a] border-2 border-slate-500 active:scale-90"></button></div></div>
+                <div class="reader-papers" aria-label="Папір">
+                    <button data-paper="light" onclick="changeReaderTheme('light')">Папір</button>
+                    <button data-paper="sepia" onclick="changeReaderTheme('sepia')">Сепія</button>
+                    <button data-paper="rose" onclick="changeReaderTheme('rose')">Троянда</button>
+                    <button data-paper="dark" onclick="changeReaderTheme('dark')">Ніч</button>
+                </div>
+                <div class="life-stack" id="readingStyle"></div>
             </div>
         </div>
         <div id="viewer" onclick="document.getElementById('readerSettingsMenu').classList.add('hidden')"></div>
-        <div class="reader-controls border-t"><button onclick="rendition?.prev()" class="nav-btn">←</button><div id="readerProgress" class="text-[10px] font-black text-primary-600 uppercase tracking-widest bg-primary-50 px-3 py-1.5 rounded-lg text-center min-w-[70px]">...</div><button onclick="rendition?.next()" class="nav-btn !bg-primary-600 !text-white">→</button></div>
+        <div class="reader-controls border-t"><button onclick="turnPage(-1)" aria-label="Попередня сторінка" class="nav-btn">←</button><div id="readerProgress" class="text-[10px] font-black text-primary-600 uppercase tracking-widest bg-primary-50 px-3 py-1.5 rounded-lg text-center min-w-[70px]">...</div><button onclick="turnPage(1)" aria-label="Наступна сторінка" class="nav-btn !bg-primary-600 !text-white">→</button></div>
     </div>
 
     <!-- SCANNER -->
@@ -342,6 +354,12 @@
             <div class="catalog-actions">
                 <button type="button" onclick="openScanner()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M7 8v8m4-8v8m2-8v8m4-8v8"/></svg>Сканувати ISBN</button>
                 <button type="button" onclick="openManualForm()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg>Додати вручну</button>
+            </div>
+            <div class="photo-search">
+                <input hidden id="photoInput" type="file" accept="image/*" onchange="readCoverPhoto(this)">
+                <button class="secondary-button" onclick="document.getElementById('photoInput').click()">Пошук за фото обкладинки</button>
+                <small>Фото залишається на пристрої. Перше завантаження близько 9 МБ.</small>
+                <div id="photoResult" class="life-stack" role="status"></div>
             </div>
             <div id="recentQueries"></div>
             <div id="catalogStatus" role="status"></div>
@@ -420,16 +438,20 @@
             await Promise.all([loadScript('https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js'),loadScript('https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js').catch(console.warn)]);}
         async function loadScannerLib(){await loadScript('https://unpkg.com/html5-qrcode');}
     </script>
-    <script defer src="book-tools.js?v=37"></script>
-    <script defer src="reading-tools.js?v=37"></script>
-    <script defer src="library-storage.js?v=37"></script>
-    <script defer src="library-insights.js?v=37"></script>
-    <script defer src="library-extras.js?v=37"></script>
-    <script defer src="library-protection.js?v=37"></script>
-    <script defer src="catalog.js?v=37"></script>
-    <script defer src="reading-life.js?v=37"></script>
-    <script defer src="sharing.js?v=37"></script>
-    <script defer src="safe-export.js?v=37"></script>
-    <script defer src="app.js?v=37"></script>
+    <script defer src="book-tools.js?v=38"></script>
+    <script defer src="reading-tools.js?v=38"></script>
+    <script defer src="library-storage.js?v=38"></script>
+    <script defer src="library-insights.js?v=38"></script>
+    <script defer src="library-extras.js?v=38"></script>
+    <script defer src="library-protection.js?v=38"></script>
+    <script defer src="catalog.js?v=38"></script>
+    <script defer src="reading-life.js?v=38"></script>
+    <script defer src="sharing.js?v=38"></script>
+    <script defer src="safe-export.js?v=38"></script>
+    <script defer src="integrity.js?v=38"></script>
+    <script defer src="discovery.js?v=38"></script>
+    <script defer src="reader-plus.js?v=38"></script>
+    <script defer src="cover-search.js?v=38"></script>
+    <script defer src="app.js?v=38"></script>
 </body>
 </html>

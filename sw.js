@@ -1,23 +1,27 @@
-const CACHE_NAME = 'chitayko-v37';
+const CACHE_NAME = 'chitayko-v38';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html', ROOT).href;
 const STATIC_ASSETS = [
     './',
     'index.html',
-    'book-tools.js?v=37',
-    'reading-tools.js?v=37',
-    'library-storage.js?v=37',
-    'library-insights.js?v=37',
-    'library-extras.js?v=37',
-    'library-protection.js?v=37',
-    'catalog.js?v=37',
-    'reading-life.js?v=37',
-    'sharing.js?v=37',
-    'safe-export.js?v=37',
-    'app.js?v=37',
-    'library.css?v=37',
-    'utilities.css?v=37',
-    'manifest.json?v=37',
+    'book-tools.js?v=38',
+    'reading-tools.js?v=38',
+    'library-storage.js?v=38',
+    'library-insights.js?v=38',
+    'library-extras.js?v=38',
+    'library-protection.js?v=38',
+    'catalog.js?v=38',
+    'reading-life.js?v=38',
+    'sharing.js?v=38',
+    'safe-export.js?v=38',
+    'integrity.js?v=38',
+    'discovery.js?v=38',
+    'reader-plus.js?v=38',
+    'cover-search.js?v=38',
+    'app.js?v=38',
+    'library.css?v=38',
+    'utilities.css?v=38',
+    'manifest.json?v=38',
     'cover.svg',
     'icon-192.png'
 ].map(path => new URL(path, ROOT).href);
@@ -78,7 +82,8 @@ self.addEventListener('fetch', event => {
 
     const readerDependency = request.destination === 'script' &&
         ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'].includes(url.hostname);
-    if (!STATIC_ASSETS.includes(request.url) && !DEPENDENCIES.includes(request.url) && !readerDependency) return;
+    const recognitionAsset = request.url.startsWith(new URL('ocr/',ROOT).href);
+    if (!recognitionAsset && !STATIC_ASSETS.includes(request.url) && !DEPENDENCIES.includes(request.url) && !readerDependency) return;
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
         const cached = await cache.match(request);

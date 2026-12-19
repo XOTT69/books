@@ -19,12 +19,14 @@ function protectSnapshot(user,records){
     protectionQueue=protectionQueue.then(async()=>{
         const previous=await localforage.getItem(key)||[];
         const marker='cacheVersion:'+user.uid;
-        if(await localforage.getItem(marker)!==37){
-            if(previous.length)await localforage.setItem('previousVersion37:'+user.uid,previous);
-            await localforage.setItem(marker,37);
+        if(await localforage.getItem(marker)!==38){
+            const prior='previousVersion38:'+user.uid;
+            if(previous.length&&!await localforage.getItem(prior))await localforage.setItem(prior,previous);
+            await localforage.setItem(marker,38);
         }
         const current=new Map(records.map(book=>[book.id,book]));
         if(current.size!==records.length||!Array.isArray(previous))throw Error('Invalid cache');
+        await checkLosses(user,previous,records);
         const lost=new Map((await localforage.getItem(missingKey(user.uid))||[]).map(book=>[book.id,book]));
         for(const book of previous){
             const latest=current.get(book.id);
@@ -34,7 +36,7 @@ function protectSnapshot(user,records){
             const entries=await localforage.getItem(id)||[];
             const data=protectedValues(book);
             if(!dataEquals(entries[0]?.data,data)){
-                await localforage.setItem(id,[{time:Date.now(),data},...entries].slice(0,20));
+                await localforage.setItem(id,[{time:Date.now(),data},...entries.filter(entry=>entry.time>=Date.now()-30*86400000)]);
             }
         }
         // Preserve missing records even across later launches. A new server
@@ -101,6 +103,7 @@ async function showRevisions(holder,book){
                 openLibraryTools('import');
             };
             item.append(choose);
+            selectiveRecovery(item,book.id,data);
             holder.append(item);
         }
     }catch{holder.textContent='Не вдалося прочитати історію на пристрої.';}
@@ -207,7 +210,8 @@ async function saveCloudCopy(){
         if(currentUser!==user)return;
         const collection=cloudCollection(user);
         const manifest=await writeCloudFile(collection,date,file,user);
-        await readCloudFile(collection.doc(date),manifest);
+        const verified=await readCloudFile(collection.doc(date),manifest);
+        if(currentUser===user)verifyCopy(verified,user);
         if(user!==currentUser||readPreference(cloudPreference(user))!=='yes')return;
         status.textContent='Перевірена копія за '+formatReadingDate(date)+' · записів '+manifest.count;
         cloudCompleted=user.uid+date;

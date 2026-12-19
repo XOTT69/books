@@ -869,3 +869,81 @@ body.dark[data-accent=rose] {
     .life-nav button,.case-rail img { transition:transform .2s ease; }
     .life-nav button:active,.case-rail button:active img { transform:scale(.97); }
 }
+
+/* Soft paper palettes retain the dark-mode contrast and status-bar safe areas. */
+body[data-accent=powder]:not(.dark) {
+    --page:#f9f1f0;--paper:#fffaf8;--soft:#f5e2df;--line:#e9d3d2;
+    --button-fill:#ebc8c8;--button-ink:#603638;--accent:#8a4851;--accent-text:#834650;
+}
+body[data-accent=milk]:not(.dark) {
+    --page:#f6f2eb;--paper:#fffdf8;--soft:#f3eadc;--line:#e8dac8;
+    --button-fill:#e9d6bd;--button-ink:#563a27;--accent:#795136;--accent-text:#785038;
+}
+body[data-accent=lilac]:not(.dark) {
+    --page:#f6f2fb;--paper:#fefbff;--soft:#efe6fa;--line:#e2d8ee;
+    --button-fill:#e3d1f5;--button-ink:#4e3366;--accent:#72528c;--accent-text:#67457f;
+}
+body.dark[data-accent=powder] { --accent:#ffd0cb;--accent-text:#ffccc7;--soft:#503434; }
+body.dark[data-accent=milk] { --accent:#f5dcba;--accent-text:#f5dcba;--soft:#453a30; }
+@supports (backdrop-filter:blur(8px)) {
+    #readerSettingsMenu,.details-toolbar,.catalog-head {
+        background:color-mix(in srgb,var(--paper) 91%,transparent);
+        -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    }
+}
+@media(prefers-reduced-transparency:reduce) {
+    #readerSettingsMenu,.details-toolbar,.catalog-head { backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--paper); }
+}
+#detailsContent .detail-cover {
+    background:linear-gradient(116deg,color-mix(in srgb,var(--cover-tone,var(--accent)) 14%,var(--paper)),transparent 83%);
+    border-radius:1rem;padding:.75rem;
+}
+.book-extras,.cycle-tools,.photo-search { padding:.8rem;border:1px solid var(--line);border-radius:1rem;background:var(--paper); }
+.book-extras summary,.cycle-tools summary { color:var(--accent-text);font-size:.95rem;font-weight:600;cursor:pointer; }
+.book-extras[open] summary,.cycle-tools[open] summary { margin-bottom:.7rem; }
+.author-watch { min-height:44px;font-weight:600;color:var(--accent-text); }
+.icon-download canvas { width:100%;border-radius:22%;margin-bottom:.35rem;box-shadow:var(--shadow); }
+.photo-search { display:grid;gap:.4rem;margin:.6rem 0;color:var(--muted); }
+.photo-search small { text-align:center;font-size:.77rem; }
+#photoResult:empty,#readingWarning[hidden] { display:none; }
+#readingWarning { width:100%;margin-bottom:.75rem; }
+#catalogStatus button { display:block;max-width:100%;white-space:normal;overflow-wrap:anywhere; }
+.edition-picks { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(8rem,100%),1fr));gap:.65rem; }
+.edition-tile { padding:.55rem;border-radius:.85rem;background:var(--soft);display:flex;flex-direction:column;gap:.4rem; }
+.edition-tile img { width:100%;height:10rem;object-fit:contain; }
+.edition-tile button { margin-top:auto; }
+#readerSettingsMenu { width:min(20rem,calc(100vw - 2rem));top:100%;max-height:70dvh;overflow:auto;overscroll-behavior:contain;color:var(--ink); }
+.reader-papers { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem; }
+.reader-papers button { border-radius:.65rem;min-height:44px;background:#fafafa;color:#272429;border:1px solid var(--line); }
+.reader-papers [data-paper=dark] { background:#09090b;color:#fff; }
+.reader-papers [data-paper=rose] { background:#fff1f5; }
+.reader-papers [data-paper=sepia] { background:#f4ecd8; }
+.reader-papers [aria-pressed=true] { outline:2px solid var(--accent); }
+#readerSync { color:var(--muted);font-size:.72rem;text-align:center; }
+#readerProgress { max-width:60%; }
+#readerOverlay #viewer { overflow:hidden;width:auto;min-width:0;align-self:stretch; }
+#readingStyle { gap:.55rem; }
+@media(max-width:360px) {
+    #detailsContent .detail-cover { padding:.45rem;gap:.6rem; }
+    .life-ratings { grid-template-columns:minmax(0,1fr); }
+}
+
+
+#readerOverlay #readerSettingsMenu { background:var(--paper);border-color:var(--line); }
+#readerSettingsMenu select.search-box,#tasteForm select.search-box,#libraryToolsContent .life-stack select.search-box {
+    height:44px;appearance:none;padding-inline-end:1.55rem;
+    background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(135deg,var(--accent) 50%,transparent 50%);
+    background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;
+    background-size:5px 5px;background-repeat:no-repeat;
+}
+#tabDiscover .recommendation-filters { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:1rem; }
+#tabDiscover .recommendation-filters label { grid-column:1/-1; }
+#recommendationLanguage { flex:1; }
+.author-watch { border:1px solid var(--line);border-radius:.8rem;background:var(--paper); }
+#libraryToolsContent .life-stack .taste-check { display:flex; }
+#readingStyle select,#tasteForm select { font-size:16px; }
+#readerSettingsMenu .reader-papers button { font-size:1rem; }
+#readerSync { display:block;min-height:1rem;line-height:1rem; }
+.cycle-tools button { width:100%;margin-block:.3rem; }
+#libraryToolsContent .history-edit button { width:100%; }
+#readingWarning { color:var(--accent-text); }

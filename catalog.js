@@ -77,7 +77,7 @@ function catalogQuery(query,mode='all'){
     return {term,authorQuery,isbn,invalid,rank};
 }
 
-async function searchCatalogs(query,signal,onResults,mode='all',language=''){
+async function searchCatalogs(query,signal,onResults,mode='all',language='',editions=false){
     const {term,authorQuery,isbn,invalid,rank}=catalogQuery(query,mode);
     if(invalid)return {books:[],failed:false,invalid:true};
     const googleQuery=isbn?`isbn:${isbn}`:authorQuery?`inauthor:"${term}"`:`intitle:"${term}"`;
@@ -151,7 +151,7 @@ async function searchCatalogs(query,signal,onResults,mode='all',language=''){
         }
         const confirmed=[...sourcesByTitle.values()].some(sources=>sources.size>1);
         for(const book of matches){
-            const key=isbn?catalogWords(book.title):bookWorkKey(book)||book.googleId||book.title;
+            const key=editions?editionKey(book):isbn?catalogWords(book.title):bookWorkKey(book)||book.googleId||book.title;
             if(confirmed&&sourcesByTitle.get(key).size<2)continue;
             const previous=seen.get(key);
             if(!previous||rank(book)<rank(previous))seen.set(key,book);
@@ -167,8 +167,12 @@ async function searchCatalogs(query,signal,onResults,mode='all',language=''){
             (authorQuery?(a.publishedDate||'9999').localeCompare(b.publishedDate||'9999'):0)).slice(0,30);
     }
     const requests=isbn?[google(googleQuery),openLibrary()]:[google(googleQuery),google(googleFallback),...(language?[]:[apple()]),openLibrary()];
+    if(!isbn&&cyrillic&&term.length>=3){
+        requests.push(appleSuggestions(term,language,signal,authorQuery?'author':mode).then(result=>result.books));
+        if(language!=='uk'&&!authorQuery)requests.push(sourceEditions(term,signal,'ru'),wikiWorks(term,signal,'ru'));
+    }
     if(language!=='ru'&&!isbn&&!authorQuery&&cyrillic&&term.length>=3){
-        requests.push(ukrainianSources(term,signal),ukrainianWorks(term,signal));
+        requests.push(sourceEditions(term,signal),wikiWorks(term,signal));
     }
     const sources=await Promise.allSettled(requests.map(async (request,index)=>{
         byCatalog[index]=await request;
@@ -244,6 +248,7 @@ function renderSearchResults(books){
 }
 
 function cancelBookSearch(){
+    stopRecognition();
     clearTimeout(timeoutId);
     searchController?.abort();
     searchController=null;
@@ -333,6 +338,7 @@ function runBookSearch(){
             else if(failed)catalogMessage('Каталоги тимчасово недоступні.',true);
             else if(!count&&!local.length)catalogMessage(partial?'Збігів немає. Частина каталогів не відповіла.':'Збігів немає. Спробуйте коротшу назву або перевірте автора.',partial);
             else catalogMessage([local.length?'У бібліотеці · '+local.length+(localResults.length>local.length?' із '+localResults.length:''):'',count?'У каталогах · '+count:'',partial?'Не всі джерела відповіли':''].filter(Boolean).join('   /   '));
+            if(!isbn)suggestSpelling(query,[...local,...books],mode);
         }catch(error){
             if(searchController===controller)catalogMessage('Не вдалося завершити пошук.',true);
         }finally{
@@ -374,29 +380,29 @@ function closeWord(a,b){
     return a.slice(i+1)===b.slice(i+1)||
         (a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));
 }
-async function ukrainianSources(term,signal){
+async function sourceEditions(term,signal,language='uk'){
     const params=new URLSearchParams({origin:'*',action:'query',format:'json',formatversion:'2',generator:'search',
         gsrsearch:'intitle:"'+term.replaceAll('"','')+'"',gsrlimit:'6',gsrnamespace:'0',
         prop:'links|pageimages',plnamespace:'102',pllimit:'50',piprop:'name|thumbnail',pithumbsize:'320',pilimit:'6'});
-    const result=await catalogResponse('https://uk.wikisource.org/w/api.php?'+params,signal);
+    const result=await catalogResponse('https://'+language+'.wikisource.org/w/api.php?'+params,signal);
     return (result.query?.pages||[]).flatMap(page=>{
         if(!page.title||page.title.includes('/')||!/[.](pdf|djvu)$/i.test(page.pageimage||''))return [];
         const cover=catalogWords(page.pageimage);
         const authors=(page.links||[]).filter(link=>link.ns===102).map(link=>link.title.replace(/^Автор:/,''))
             .filter(name=>cover.includes(catalogWords(name)));
         if(authors.length!==1)return [];
-        return [{googleId:'uksources_'+page.pageid,title:page.title,author:authors[0],language:'uk',
+        return [{googleId:language+'sources_'+page.pageid,title:page.title,author:authors[0],language,
             image:page.thumbnail?.source||'',publishedDate:page.pageimage.match(/\b(1[5-9]\d\d|20\d\d)\b/)?.[1]||'',
             description:'',source:'Вікіджерела'}];
     });
 }
-async function ukrainianWorks(term,signal){
-    const params=new URLSearchParams({action:'wbsearchentities',format:'json',origin:'*',search:term,language:'uk',uselang:'uk',limit:'10'});
+async function wikiWorks(term,signal,language='uk'){
+    const params=new URLSearchParams({action:'wbsearchentities',format:'json',origin:'*',search:term,language,uselang:language,limit:'10'});
     const result=await catalogResponse('https://www.wikidata.org/w/api.php?'+params,signal);
     return (result.search||[]).flatMap(item=>{
-        const author=item.description?.match(/^(?:роман|повість|збірка|поема|книга)\s+(.{3,70})$/iu);
+        const author=item.description?.match(/^(?:роман|повість|повесть|збірка|сборник|поема|поэма|книга)\s+(.{3,70})$/iu);
         if(!item.label||!author||!item.id||!item.label.match(/[а-яіїєґ]/iu))return [];
-        return [{title:item.label,googleId:'wikidata_'+item.id,source:'Вікідані',description:item.description,
+        return [{title:item.label,language,googleId:'wikidata_'+item.id,source:'Вікідані',description:item.description,
             author:'Невідомий',image:'',publishedDate:''}];
     });
 }
