@@ -77,7 +77,7 @@ function seriesPanel(book,holder){
         list.append(row);
     }
     holder.append(list);
-    if(next){
+    if(next&&!(volumeNumber(book)&&gaps.includes(volumeNumber(book)+1))){
         const button=document.createElement('button');
         button.className='secondary-button';
         button.textContent='Далі в серії · '+next.title;
@@ -197,7 +197,7 @@ function authorIdentity(name){
     return catalogWords(name).split(' ').sort().join(' ');
 }
 function preferredAuthors(){
-    const map=new Map();
+    const map=new Map(followedAuthors().map(author=>[authorIdentity(author),{author,weight:1000}]));
     for(const book of myLibrary){
         const key=authorIdentity(book.author);
         if(!key||key==='невідомий'||(!book.favorite&&!(book.rating>=4)))continue;
@@ -221,9 +221,11 @@ function personalRanking(books){
             if(!terms.has(word))terms.set(word,book.title);
         }
     }
+    const disliked=new Set(myLibrary.filter(b=>b.rating>0&&b.rating<=2&&b.author&&!authors.has(authorIdentity(b.author))).map(b=>authorIdentity(b.author)));
     const ranks=new Map();
     for(const book of books){
         let score=0,reason='';
+        if(disliked.has(authorIdentity(book.author)))score-=3;
         if(authors.has(authorIdentity(book.author))){score+=6;reason='Автор з ваших улюблених книг';}
         if(book.genre&&genres.has(catalogWords(book.genre))){score+=2;reason||='Знайомий жанр';}
         const shared=new Map();
@@ -239,7 +241,7 @@ function personalRanking(books){
 }
 function authorReleases(language){
     const codes=language?[language]:['uk','ru'];
-    return preferredAuthors().slice(0,12).flatMap(({author})=>codes.map(language=>({
+    return preferredAuthors().slice(0,Math.max(12,followedAuthors().length)).flatMap(({author})=>codes.map(language=>({
         source:'google',query:'inauthor:"'+author.replaceAll('"','')+'"',author,language
     })));
 }
@@ -296,7 +298,7 @@ function animateBookCover(from){
     document.body.append(copy);
     const offset=sheet.getBoundingClientRect().bottom-document.documentElement.clientHeight;
     const dx=final.left-from.left,dy=final.top-from.top-offset;
-    copy.animate([{opacity:1},{opacity:0,transform:'translate('+dx+'px,'+dy+'px) scale('+(final.width/from.width)+')'}],
+    copy.animate([{opacity:1,transform:'rotateY(-12deg)'},{offset:.72,opacity:.94,transform:'translate('+dx+'px,'+dy+'px) scale('+(final.width/from.width)+')'},{opacity:0,transform:'translate('+dx+'px,'+dy+'px) scale('+(final.width/from.width)+')'}],
         {duration:300,easing:'cubic-bezier(.2,.75,.25,1)'}).finished.then(()=>copy.remove(),()=>copy.remove());
 }
 

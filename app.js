@@ -88,6 +88,8 @@ function libraryCoverAttributes(book){
 }
 function useNextLibraryCover(img){
     const sources=JSON.parse(img.dataset.coverAlternatives);
+    const id=img.closest('[data-id]')?.dataset.id;
+    if(!sources.length&&id&&img.isConnected)failedCovers.add(id);
     const next=sources.shift();
     img.dataset.coverAlternatives=JSON.stringify(sources);
     if(!next)img.onerror=null;
@@ -550,6 +552,8 @@ auth.onAuthStateChanged(user=>{
     profileUnavailable=false;
     document.getElementById('retrySync').hidden=true;
     lastDailyKey=null;
+    document.getElementById('readingWarning').hidden=true;
+    document.getElementById('verifiedCopy').textContent='';
     document.getElementById('missingNotice').hidden=true;
     for(const id of ['integrityState','dailyCopies','libraryCounts','myBooksContainer','detailsContent','libraryToolsContent','libraryToolsTitle','quickResume']){
         document.getElementById(id)?.replaceChildren();
@@ -560,6 +564,7 @@ auth.onAuthStateChanged(user=>{
     if(currentReaderBookId)closeReader();
     resetBookSearch();
     sessionSearchResults.clear();
+    failedCovers.clear();
     currentUser=user;
     tempSelectedBook=null;
     document.getElementById('knownSeries').replaceChildren();
@@ -766,6 +771,8 @@ function openSheet(id){
 }
 
 function hideSheet(sheet){
+    if(sheet.id==='libraryToolsSheet')document.getElementById('libraryToolsContent').firstElementChild?.cancel?.();
+    if(sheet.id==='searchSheet')stopRecognition();
     if(sheet.id==='detailsSheet')document.getElementById('detailsContent').enrichment?.abort();
     resetSheetDrag(sheet);
     sheet.classList.remove('open');
@@ -914,10 +921,12 @@ function showBookDetails(bookData,isNew=false,completionDate){
     details.dataset.book=lb.id||'';
     details.dataset.completion=showDate;
     details.innerHTML=h;
+    accentFromCover(details);
     if(!isNew){
         bindReviewEditor(lb);
         const guide=details.querySelector('.series-guide');
         seriesPanel(lb,guide);
+        detailExtras(lb,guide);
         guide.after(bookLifeActions(lb,showDate));
         if(lb.genre||(lb.author&&lb.author!=='Невідомий')){
             const more=document.createElement('button');
@@ -1197,12 +1206,15 @@ async function saveBookEdits(){
     button.disabled=true;
     button.textContent='Зберігаємо…';
     try{
-        if(Object.keys(fields).length)await updateBookInFirestore(book.id,fields);
+        if(Object.keys(fields).length)await saveEditedFields(book,fields);
         const latest=libraryBook(book.id);
         if(latest&&tempSelectedBook===book&&document.getElementById('detailsSheet').classList.contains('open'))showBookDetails({...latest,...fields});
         return true;
-    }catch(error){showWriteError(error);return false;}
-    finally{button.disabled=false;button.textContent='Зберегти';}
+    }catch(error){
+        if(error.message==='edit-conflict')alert('Дані змінилися на іншому пристрої. Зміни не записано. Скопіюйте своє редагування й відкрийте картку заново.');
+        else showWriteError(error);
+        return false;
+    }finally{button.disabled=false;button.textContent='Зберегти';}
 }
 function cancelBookEdit(){
     if(tempSelectedBook==='manual')closeDetailsSheet();
@@ -1315,7 +1327,7 @@ function pauseReaderTimer(){
     readingStartTime=0;
 }
 document.addEventListener('visibilitychange',()=>{
-    if(document.hidden)pauseReaderTimer();
+    if(document.hidden){pauseReaderTimer();flushReaderProgress?.();}
     else if(readingTimer&&!readingStartTime)readingStartTime=Date.now();
 });
 window.addEventListener('pagehide',pauseReaderTimer);
@@ -1329,10 +1341,10 @@ function stopTimer(){
     timerAccount=null;
 }
 function toggleReaderSettings(){document.getElementById('readerSettingsMenu').classList.toggle('hidden');}
-function applyReaderSettings(){if(!rendition)return;rendition.themes.fontSize(readerFontSize+"%");rendition.themes.select(readerTheme);}
+function applyReaderSettings(){if(!rendition)return;styleReader();}
 function changeFontSize(d){readerFontSize=Math.max(50,Math.min(200,readerFontSize+d));localStorage.setItem('readerFontSize',readerFontSize);applyReaderSettings();}
 function changeReaderTheme(t){readerTheme=t;localStorage.setItem('readerTheme',t);applyReaderSettings();}
-function initSwipeGestures(){if(!window.Hammer)return;const v=document.getElementById('viewer');if(!window.mc){window.mc=new Hammer(v);window.mc.get('swipe').set({direction:Hammer.DIRECTION_HORIZONTAL});window.mc.on("swipeleft",()=>{if(rendition)rendition.next();});window.mc.on("swiperight",()=>{if(rendition)rendition.prev();});}}
+function initSwipeGestures(){if(!window.Hammer)return;const v=document.getElementById('viewer');if(!window.mc){window.mc=new Hammer(v);window.mc.get('swipe').set({direction:Hammer.DIRECTION_HORIZONTAL});window.mc.on("swipeleft",()=>{turnPage(1);});window.mc.on("swiperight",()=>{turnPage(-1);});}}
 
 async function handleFileSelectAndSave(event,bookId){
     const input=event.target;
@@ -1389,24 +1401,31 @@ async function openEpubReader(bookId,source){
     updateBookInFirestore(bookId,{lastOpenedAt:Date.now()}).catch(console.warn);
     currentReaderBookId=bookId;document.getElementById('readerOverlay').style.display='flex';document.getElementById('readerTitle').innerText=bd.title;document.getElementById('readerProgress').innerText="...";startTimer();document.getElementById('viewer').innerHTML='';
     try{
+        setupReaderStyle();
+        document.getElementById('viewer').style.marginInline=readerStyle.margin+'px';
         const instance=ePub(source);
         currentBookInstance=instance;
         const reader=instance.renderTo('viewer',{width:'100%',height:'100%',spread:'none',manager:'continuous',flow:'paginated'});
         rendition=reader;
-        reader.hooks?.content.register(contents=>fixTouchScale(contents.document));
+        const position=activePosition=positionState(bd,readerUser);
+        reader.hooks?.content.register(contents=>{fixTouchScale(contents.document);readerTouch(contents);});
+        reader.themes.register('rose',{body:{background:'#fff1f5',color:'#462f3a'}});
         reader.themes.register('light',{body:{background:'#fafafa',color:'#18181b'}});
         reader.themes.register('sepia',{body:{background:'#f4ecd8',color:'#5b4636'}});
         reader.themes.register('dark',{body:{background:'#09090b',color:'#d4d4d8'}});
         applyReaderSettings();
         reader.on('selected',async(cfi,contents)=>{
-            reader.annotations.highlight(cfi);
+            const color=readerStyle.marker;
             contents.window.getSelection()?.removeAllRanges();
             try{
                 const range=await instance.getRange(cfi);
                 const text=range?.toString().trim();
                 if(!text||text.length<3||currentUser!==readerUser)return;
+                if(rendition!==reader)return;
                 const ref=db.collection('users').doc(readerUser.uid).collection('books').doc(bookId);
-                await ref.update({highlights:firebase.firestore.FieldValue.arrayUnion({text,cfi,date:Date.now()})});
+                const quote={text,cfi,color,date:Date.now()};
+                await ref.update({highlights:firebase.firestore.FieldValue.arrayUnion(quote)});
+                if(rendition===reader)paintQuote(reader,quote);
             }catch(error){showWriteError(error);}
         });
         let ready=false;
@@ -1414,31 +1433,28 @@ async function openEpubReader(bookId,source){
             const start=location?.start;
             if(!start||rendition!==reader)return;
             const percentage=Math.round((start.percentage||0)*100);
-            document.getElementById('readerProgress').innerText=percentage>0?percentage+'%':'…';
-            if(!save||!start.cfi)return;
+            document.getElementById('readerProgress').innerText=percentage>0?percentage+'%'+remainingTime(position,start.percentage*100):'…';
+            if(!save||!start.cfi||!position.navigated)return;
             clearTimeout(readerProgressTimer);
-            flushReaderProgress=()=>{
-                flushReaderProgress=null;
-                if(currentUser!==readerUser)return;
-                const progress={lastCfi:start.cfi};
-                if(percentage>0&&bd.pagesTotal>0)progress.pagesRead=Math.round(percentage/100*bd.pagesTotal);
-                const write=bd.activeReread
-                    ?saveRereadProgress(bookId,bd.activeReread.id,progress)
-                    :updateBookInFirestore(bookId,progress);
-                write.catch(console.warn);
-            };
+            const progress={lastCfi:start.cfi};
+            if(percentage>0&&bd.pagesTotal>0)progress.pagesRead=Math.round(percentage/100*bd.pagesTotal);
+            keepPosition(position,progress);
+            flushReaderProgress=()=>{flushReaderProgress=null;return pushPosition(position);};
             readerProgressTimer=setTimeout(()=>flushReaderProgress?.(),1500);
         }
         reader.on('relocated',location=>rememberLocation(location,ready));
-        const cfi=bd.activeReread?bd.rereadProgress?.[bd.activeReread.id]?.lastCfi:bd.lastCfi;
+        const cfi=position.resume?.lastCfi||position.base.lastCfi;
         const safeCfi=typeof cfi==='string'&&cfi.startsWith('epubcfi')?cfi:undefined;
         try{await reader.display(safeCfi);}catch(error){
             if(rendition!==reader)return;
             if(!safeCfi)throw error;
+            position.resume=null;
             await reader.display();
         }
         if(rendition!==reader)return;
         ready=true;
+        if(position.resume){keepPosition(position,position.resume);pushPosition(position);}
+        for(const quote of bd.highlights||[])paintQuote(reader,quote);
         closeAllSheets();
         initSwipeGestures();
         instance.ready.then(()=>{
@@ -1456,6 +1472,7 @@ async function openEpubReader(bookId,source){
 function closeReader(){
     clearTimeout(readerProgressTimer);
     flushReaderProgress?.();
+    activePosition=null;
     stopTimer();
     document.getElementById('readerOverlay').style.display='none';
     document.getElementById('readerSettingsMenu').classList.add('hidden');

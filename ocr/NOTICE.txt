@@ -1,0 +1,7 @@
+Loaded only on request for local text recognition. No image upload.
+Tesseract.js 6.0.1 and tesseract.js-core 6.1.2, distributed from npm
+under Apache 2.0, see the included licenses and bundled JS notices.
+Language models from @tesseract.js-data/ukr and @tesseract.js-data/rus 1.0.0
+(4.0.0_best_int), derived from Tesseract trained data, Apache 2.0.
+https://github.com/tesseract-ocr/tessdata_fast
+https://github.com/naptha/tesseract.js

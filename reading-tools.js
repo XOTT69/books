@@ -759,6 +759,7 @@ const recommendationGenres={
     'Трилер':{id:'thriller',subject:'Thrillers',uk:['психологічний трилер','Мовчазна пацієнтка'],ru:['психологический триллер','Безмолвный пациент']},
     'Академія магії':{id:'magic',subject:'Schools of magic',uk:['академія магії фентезі','Смертельна освіта'],ru:['магическая академия','Смертельное образование']},
     'Саморозвиток':{id:'self',subject:'Self-help',uk:['саморозвиток','Атомні звички'],ru:['саморазвитие','Атомные привычки']},
+    'Класика':{id:'classic',subject:'Classics',uk:['класика','Лісова пісня','Місто','Кайдашева сім’я'],ru:['классика','Капитанская дочка','Отцы и дети','Анна Каренина']},
     'Фантастика':{id:'scifi',subject:'Science fiction',uk:['наукова фантастика','Марсіянин'],ru:['научная фантастика','Марсианин']}
 };
 // Local editions with the premise verified against publisher or catalog descriptions.
@@ -829,7 +830,7 @@ let localRecommendationDismissals=new Set();
 let recommendationPreferences={language:'',genres:Object.keys(recommendationGenres)};
 let recommendationPreferenceOverride;
 let recommendationPager;
-const recommendationIcons={auto:"✦",romantasy:"♡",portal:"↪",fantasy:"⚔",romance:"♥",detective:"⌕",thriller:"◈",magic:"☾",self:"↗",scifi:"✧"};
+const recommendationIcons={auto:"✦",romantasy:"♡",portal:"↪",fantasy:"⚔",romance:"♥",detective:"⌕",thriller:"◈",magic:"☾",self:"↗",scifi:"✧",classic:"❦"};
 
 function recommendationKey(title,author){
     return JSON.stringify([normalizeReadingSearch(title),normalizeReadingSearch(author)]);
@@ -992,6 +993,7 @@ function recommendationQueries(category,language){
         const codes=genreIndex%2?languages.slice().reverse():languages;
         if(genre.id==='portal'){
             return [...codes.map(language=>({source:'portal-picks',language})),
+                ...codes.map(language=>({source:'apple',language,query:language==='uk'?'інший світ фентезі':'попаданка фэнтези',portal:true})),
                 ...portalFantasySearches.uk.flatMap((_,index)=>codes.map(language=>({
                     source:'google',language,query:portalFantasySearches[language][index],portal:true
                 })))];
@@ -1001,7 +1003,7 @@ function recommendationQueries(category,language){
             const searches=[{query:keyword,subject:genre.subject},...titles.map(title=>({query:title,title}))];
             return searches;
         });
-        const queries=[];
+        const queries=[],extra=[];
         const maxTerms=Math.max(...terms.map(searches=>searches.length));
         for(let index=0;index<maxTerms;index++){
             codes.forEach((language,codeIndex)=>{
@@ -1010,14 +1012,21 @@ function recommendationQueries(category,language){
                 const google={source:'google',language,query:search.query,title:search.title};
                 const open={source:'openlibrary',language,title:search.title,
                     query:search.title?'title:"'+search.title+'"':'subject:"'+search.subject+'"'};
-                queries.push(...(genreIndex%3===2?[open,google]:[google,open]));
+                if(!index){
+                    queries.push(google,{source:'apple',language,query:search.query});
+                    extra.push(open);
+                    if(genre.id==='classic'){
+                        for(const title of genre[language].slice(1))extra.push({source:'wikisource',language,query:title});
+                    }
+                }else queries.push(...(genreIndex%3===2?[open,google]:[google,open]));
             });
+            if(!index)queries.push(...extra);
         }
         return queries;
     });
     const maxQueries=Math.max(...perGenre.map(queries=>queries.length));
     const base=Array.from({length:maxQueries},(_,index)=>perGenre.map(queries=>queries[index]).filter(Boolean)).flat();
-    return category==='auto'?[...tasteQueries(languages),...base]:base;
+    return category==='auto'?[...extraQueries(languages),...tasteQueries(languages),...base]:base;
 }
 
 function loadRealRecommendations(category='auto'){
@@ -1042,7 +1051,7 @@ function loadRealRecommendations(category='auto'){
     const profileKey=category==='auto'?myLibrary.filter(book=>book.favorite||book.rating>=4)
         .map(book=>[book.id,book.favorite,book.rating,book.author,book.genre]):null;
     const related=seed?similarQueries(seed,language):null;
-    const key=JSON.stringify([category,language,category==='auto'?genres:releases,seed?.id,seed?.title,related,profileKey,tastes]);
+    const key=JSON.stringify([category,language,followedAuthors(),category==='auto'?genres:releases,seed?.id,seed?.title,related,profileKey,tastes]);
     renderRecommendationControls(category);
     if(recommendationFeed?.key===key)return;
     recommendationFeed?.controller.abort();
@@ -1056,7 +1065,7 @@ function loadRealRecommendations(category='auto'){
         return;
     }
     if(releases&&!releases.length){
-        document.getElementById('recommendationMore').textContent='Додайте книгу в обране або оцініть на 4–5 зірок, щоб бачити нові видання автора.';
+        document.getElementById('recommendationMore').textContent='Оберіть «Стежити» в картці або оцініть книгу на 4–5 зірок, щоб бачити нові видання автора.';
         return;
     }
     return fetchMoreRecommendations();
@@ -1067,6 +1076,15 @@ function recommendationTitleIsBook(title){
 }
 
 async function queryRecommendationCatalog({source,language,query,title,portal,author,page=1},signal){
+    if(source==='apple'){
+        const result=await appleSuggestions(query,language,signal);
+        if(portal)result.books=result.books.filter(b=>matchesPortalSynopsis(b.description,language)).map(b=>({...b,genre:'Попаданці'}));
+        return result;
+    }
+    if(source==='wikisource'){
+        const books=await sourceEditions(query,signal,language);
+        return {books:books.filter(item=>catalogWords(item.title)===catalogWords(query)),hasMore:false};
+    }
     if(source==='portal-picks'){
         const books=portalFantasyPicks[language].map(({isbn,...book})=>({
             ...book,language,genre:'Попаданці',identifiers:isbn?[isbn]:[],
@@ -1248,6 +1266,7 @@ async function fetchMoreRecommendations(){
                 if(result.status==='rejected'){feed.failedQueries.push(query);return;}
                 if(result.value.hasMore&&(query.page||1)<4)feed.queries.push({...query,page:(query.page||1)+1});
                 for(const book of result.value.books){
+                    if(skipTopic(book))continue;
                     if(feed.seed&&bookWorkKey(feed.seed)===bookWorkKey(book))continue;
                     if(feed.category==='auto'&&tasteReason(book)===null)continue;
                     if(query.relatedAuthor&&authorIdentity(book.author)!==authorIdentity(query.relatedAuthor))continue;
